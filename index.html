@@ -4,16 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Mapa Campus Casa Central — USM Valparaíso</title>
-
+    
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- MapLibre GL JS CSS & JS -->
     <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
     <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-    <!-- Leaflet CSS & JS (2D non-WebGL fallback for sandboxed previews) -->
-    <link href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet" />
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-
+    
     <!-- Google Fonts: Plus Jakarta Sans & Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -51,12 +48,13 @@
             bottom: 20px;
             width: 100%;
             height: calc(100% - 40px);
+            background-color: #E6F0FA;
             touch-action: pan-x pan-y;
             z-index: 0;
             isolation: isolate;
         }
 
-        /* Custom Marker Styling */
+        /* Custom MapLibre Marker Styling */
         .usm-marker {
             display: flex;
             flex-direction: column;
@@ -891,6 +889,7 @@
         // ==========================================
         const INITIAL_VIEW = { center: [-71.5950, -33.0354], zoom: 16.5, pitch: 0, bearing: 0 };
         const MAP_STYLES = [
+            'https://tiles.openfreemap.org/styles/positron',
             {
                 version: 8,
                 sources: {
@@ -943,27 +942,9 @@
         function isWebGLAvailable() {
             try {
                 const canvas = document.createElement('canvas');
-                return !!(
-                    window.WebGLRenderingContext &&
-                    (canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl'))
-                );
-            } catch (_) {
+                return !!(window.WebGLRenderingContext && (canvas.getContext('webgl') || canvas.getContext('experimental-webgl')));
+            } catch (e) {
                 return false;
-            }
-        }
-
-        function mapFlyTo(coords, zoom, opts = {}) {
-            if (!map) return;
-            if (useLeafletFallback) {
-                map.flyTo([coords[1], coords[0]], zoom, { duration: (opts.duration || 750) / 1000 });
-            } else {
-                map.flyTo({
-                    center: coords,
-                    zoom,
-                    pitch: opts.pitch ?? (is3D ? 52 : 0),
-                    bearing: opts.bearing ?? (is3D ? -15 : 0),
-                    duration: opts.duration || 750
-                });
             }
         }
 
@@ -976,14 +957,39 @@
             }
         }
 
-        function showMapFallbackMessage(msg) {
+        function mapFlyTo(coords, zoom, options = {}) {
+            if (!map) return;
+            if (useLeafletFallback) {
+                map.flyTo([coords[1], coords[0]], zoom, { duration: (options.duration || 750) / 1000 });
+            } else {
+                map.flyTo({
+                    center: coords,
+                    zoom: zoom,
+                    pitch: options.pitch !== undefined ? options.pitch : (is3D ? 52 : 0),
+                    bearing: options.bearing !== undefined ? options.bearing : (is3D ? -15 : 0),
+                    duration: options.duration || 750
+                });
+            }
+        }
+
+        function showMapFallbackMessage(message) {
             const container = document.getElementById('map');
             if (!container) return;
-            container.innerHTML = `<div class="w-full h-full flex items-center justify-center p-6 text-center bg-slate-100 text-slate-700 text-sm font-semibold">${msg}</div>`;
+            container.innerHTML = `<div class="w-full h-full flex items-center justify-center p-6 text-center bg-slate-100 text-slate-600 text-sm font-medium">${message}</div>`;
+        }
+
+        function syncBuildingMode() {
+            if (!map || useLeafletFallback || !map.getLayer('usm-3d-buildings')) return;
+            map.setLayoutProperty('usm-3d-buildings', 'visibility', is3D ? 'visible' : 'none');
         }
 
         function setupMapLayers() {
             if (!map || useLeafletFallback) return;
+            const style = map.getStyle();
+            const labelLayer = style && style.layers
+                ? style.layers.find(l => l.type === 'symbol' && l.layout && l.layout['text-field'])
+                : null;
+
             if (!map.getSource('campus-limits')) {
                 map.addSource('campus-limits', { type: 'geojson', data: CASA_CENTRAL_LIMITS_GEOJSON });
             }
@@ -993,7 +999,7 @@
                     type: 'fill',
                     source: 'campus-limits',
                     paint: { 'fill-color': '#004B85', 'fill-opacity': 0.08 }
-                });
+                }, labelLayer ? labelLayer.id : undefined);
             }
             if (!map.getLayer('campus-limits-outline')) {
                 map.addLayer({
@@ -1002,8 +1008,39 @@
                     source: 'campus-limits',
                     layout: { 'line-join': 'round', 'line-cap': 'round' },
                     paint: { 'line-color': '#004B85', 'line-width': 2.2, 'line-opacity': 0.72, 'line-dasharray': [3, 2.5] }
-                });
+                }, labelLayer ? labelLayer.id : undefined);
             }
+
+            // 3D Extruded Buildings (available when vector building source is loaded)
+            const buildingLayer = style && style.layers
+                ? style.layers.find(l => l.id.includes('building') && l.source && l['source-layer'])
+                : null;
+
+            if (buildingLayer && !map.getLayer('usm-3d-buildings')) {
+                map.addLayer({
+                    id: 'usm-3d-buildings',
+                    source: buildingLayer.source,
+                    'source-layer': buildingLayer['source-layer'],
+                    type: 'fill-extrusion',
+                    minzoom: 14.5,
+                    layout: { visibility: is3D ? 'visible' : 'none' },
+                    paint: {
+                        'fill-extrusion-color': [
+                            'interpolate',
+                            ['linear'],
+                            ['coalesce', ['get', 'render_height'], ['get', 'height'], 12],
+                            0, '#e3eaf2',
+                            15, '#c7d5e4',
+                            35, '#9fb6cf',
+                            70, '#7896b8'
+                        ],
+                        'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['get', 'height'], 12],
+                        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0],
+                        'fill-extrusion-opacity': 0.88
+                    }
+                }, labelLayer ? labelLayer.id : undefined);
+            }
+
             if (!map.getSource('active-route')) {
                 map.addSource('active-route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
             }
@@ -1648,9 +1685,16 @@
         });
 
         document.getElementById('toggle3DBtn').addEventListener('click', () => {
+            if (useLeafletFallback) {
+                showLocationToast('La vista 3D requiere WebGL (no disponible en este modo 2D).', false, 3500);
+                return;
+            }
             is3D = !is3D;
             document.getElementById('pitchLabel').textContent = is3D ? '3D' : '2D';
-            if (map && !useLeafletFallback) map.easeTo({ pitch: is3D ? 52 : 0, bearing: is3D ? -15 : 0, duration: 600 });
+            syncBuildingMode();
+            if (map) {
+                map.easeTo({ pitch: is3D ? 52 : 0, bearing: is3D ? -15 : 0, duration: 600 });
+            }
         });
 
         document.getElementById('myLocationBtn').addEventListener('click', () => startUserLocationTracking(true));
