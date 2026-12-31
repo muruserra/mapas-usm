@@ -1,3 +1,69 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Mapa Campus Casa Central — USM Valparaíso</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- MapLibre GL JS CSS & JS -->
+    <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
+    <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+    <!-- Leaflet CSS & JS (2D non-WebGL fallback for sandboxed previews) -->
+    <link href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <!-- Google Fonts: Plus Jakarta Sans & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --usm-blue: #004B85;
+            --usm-navy: #002E5D;
+            --usm-gold: #F7A800;
+            --usm-red: #D9272E;
+            --usm-green: #00843D;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior: none;
+        }
+
+        h1, h2, h3, .font-display {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+
+        #map {
+            position: absolute;
+            top: 20px;
+            bottom: 20px;
+            width: 100%;
+            height: calc(100% - 40px);
+            touch-action: pan-x pan-y;
+            z-index: 0;
+            isolation: isolate;
+        }
+
+        /* Custom Marker Styling */
+        .usm-marker {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            cursor: pointer;
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            z-index: 10;
             padding: 4px;
         }
 
@@ -64,7 +130,6 @@
             box-shadow: 0 4px 12px rgba(0,0,0,0.3);
         }
 
-        /* Building-only pins: hide text label until hovered or selected */
         .usm-marker.building-pin-only .marker-label {
             opacity: 0;
             transform: translateY(-4px) scale(0.92);
@@ -91,3 +156,1557 @@
 
         .landmark-marker:hover, .landmark-marker.active {
             transform: scale(1.12) translateY(-3px);
+        }
+
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        .custom-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(0, 46, 93, 0.2);
+            border-radius: 10px;
+        }
+
+        /* MapLibre Controls Override */
+        .maplibregl-ctrl-bottom-right {
+            bottom: calc(94px + env(safe-area-inset-bottom, 0px)) !important;
+            right: 10px !important;
+        }
+        @media (min-width: 768px) {
+            .maplibregl-ctrl-bottom-right {
+                bottom: 44px !important;
+                right: 20px !important;
+            }
+        }
+        .maplibregl-ctrl-group {
+            border-radius: 14px !important;
+            overflow: hidden;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.12) !important;
+            border: 1px solid rgba(0,0,0,0.05) !important;
+        }
+
+        /* Leaflet Fallback Controls Override */
+        .leaflet-bottom.leaflet-right {
+            bottom: calc(94px + env(safe-area-inset-bottom, 0px)) !important;
+            right: 10px !important;
+        }
+        @media (min-width: 768px) {
+            .leaflet-bottom.leaflet-right {
+                bottom: 44px !important;
+                right: 20px !important;
+            }
+        }
+        .leaflet-div-icon {
+            background: transparent !important;
+            border: none !important;
+        }
+
+        /* Mobile Safe Area Utilities */
+        .safe-top-bar {
+            top: 20px;
+            padding-top: max(0.625rem, env(safe-area-inset-top, 0px));
+        }
+        .safe-bottom-bar {
+            bottom: calc(20px + max(0.75rem, env(safe-area-inset-bottom, 0px)));
+        }
+        .safe-detail-card {
+            bottom: calc(20px + 4.75rem + env(safe-area-inset-bottom, 0px));
+        }
+        @media (min-width: 768px) {
+            .safe-detail-card {
+                bottom: calc(20px + 3rem);
+            }
+        }
+
+        @keyframes pulse-ring {
+            0% { transform: scale(0.7); opacity: 0.8; }
+            100% { transform: scale(2.2); opacity: 0; }
+        }
+        .user-dot-ring {
+            animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+    </style>
+</head>
+<body class="relative select-none">
+
+    <!-- Top & Bottom 20px Institutional Bars (#025E90) -->
+    <div aria-hidden="true" class="fixed top-0 left-0 right-0 h-[20px] bg-[#025E90] z-50 pointer-events-none"></div>
+    <div aria-hidden="true" class="fixed bottom-0 left-0 right-0 h-[20px] bg-[#025E90] z-50 pointer-events-none"></div>
+
+    <!-- Map Container -->
+    <div id="map"></div>
+
+    <!-- Top Floating Header & Filter Bar -->
+    <header class="fixed left-0 right-0 z-20 px-2.5 pb-2 safe-top-bar md:p-4 pointer-events-none flex flex-col gap-1.5 md:gap-2.5 max-w-screen-2xl mx-auto">
+        <div class="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-1.5 md:gap-2">
+            <!-- Brand Pill & Campus Selector -->
+            <div class="pointer-events-auto flex items-center justify-between md:justify-start gap-1.5 md:gap-2 w-full md:w-auto min-w-0">
+                <div class="bg-white/95 backdrop-blur-md shadow-lg border border-slate-200/80 rounded-2xl px-2.5 py-1.5 md:px-3.5 md:py-2 flex items-center gap-2 md:gap-3 min-w-0 flex-1 md:flex-initial">
+                    <a
+                        href="https://usm.cl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Ir al sitio oficial de la USM (usm.cl)"
+                        class="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-white flex items-center justify-center overflow-hidden shadow-xs shrink-0 border border-slate-200/80 p-0.5 hover:ring-2 hover:ring-[#004B85]/40 transition"
+                    >
+                        <img
+                            src="https://usm.cl/wp-content/uploads/2021/03/escudo-vector-universidad-historia-simbolos.jpg"
+                            alt="Escudo USM"
+                            class="w-full h-full object-contain rounded-lg"
+                            onerror="this.parentElement.innerHTML='<span class=\'w-full h-full bg-[#004B85] text-white font-display font-extrabold text-xs flex items-center justify-center rounded-lg\'>USM</span>'"
+                        >
+                    </a>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5">
+                            <h1 id="campusTitle" class="text-xs sm:text-sm md:text-base font-extrabold text-slate-900 leading-tight tracking-tight truncate">Campus Casa Central</h1>
+                            <span id="campusCityBadge" class="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 shrink-0">Valparaíso</span>
+                        </div>
+                        <p id="campusSubtitle" class="text-[10px] md:text-[11px] text-slate-500 font-medium truncate">Av. España 1680 • Cerro Los Placeres</p>
+                    </div>
+                </div>
+
+                <!-- Mobile Campus Dropdown -->
+                <div class="relative md:hidden shrink-0" id="mobileCampusMenuContainer">
+                    <button
+                        id="mobileCampusToggleBtn"
+                        type="button"
+                        aria-expanded="false"
+                        class="bg-white/95 backdrop-blur-md shadow-lg border border-slate-200/80 rounded-2xl px-3 py-2 min-h-[46px] flex items-center gap-1.5 text-xs font-extrabold text-[#004B85] active:scale-95 transition"
+                    >
+                        <span class="text-sm">🏛️</span>
+                        <span id="mobileCampusCurrentLabel" class="max-w-[82px] truncate">Casa Central</span>
+                        <svg id="mobileCampusChevron" class="w-3.5 h-3.5 text-slate-500 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/>
+                        </svg>
+                    </button>
+                    <div
+                        id="mobileCampusDropdown"
+                        class="hidden absolute right-0 mt-1.5 w-56 bg-white/98 backdrop-blur-xl rounded-2xl shadow-2xl border border-slate-200/90 p-1.5 z-40 origin-top-right transition-all"
+                    >
+                        <div class="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1">
+                            Seleccionar Campus / Sede
+                        </div>
+                        <div id="mobileCampusList" class="space-y-1"></div>
+                    </div>
+                </div>
+
+                <!-- Desktop Campus Tabs -->
+                <nav id="campusTabs" aria-label="Campus y Sedes USM" class="hidden md:flex bg-white/95 backdrop-blur-md shadow-lg border border-slate-200/80 rounded-2xl p-1 items-center gap-1 overflow-x-auto no-scrollbar"></nav>
+            </div>
+
+            <!-- Search & Quick Actions -->
+            <div class="pointer-events-auto flex items-center gap-1.5 md:gap-2 w-full md:w-auto justify-end">
+                <div class="relative flex-1 md:w-64 min-w-0">
+                    <input
+                        type="text"
+                        id="searchInput"
+                        placeholder="Buscar edificio, depto, casino..."
+                        class="w-full bg-white/95 backdrop-blur-md text-slate-800 placeholder-slate-400 text-base md:text-sm rounded-2xl pl-9 pr-8 py-2 md:py-2.5 shadow-lg border border-slate-200/80 focus:outline-none focus:ring-2 focus:ring-[#004B85] transition"
+                    >
+                    <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    </svg>
+                    <button id="clearSearch" aria-label="Limpiar búsqueda" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1.5">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+
+                <button id="toggle3DBtn" title="Alternar vista 2D / 3D" class="bg-white/95 backdrop-blur-md hover:bg-slate-50 text-slate-800 font-display font-bold text-xs min-w-[42px] min-h-[40px] px-3 py-2.5 rounded-2xl shadow-lg border border-slate-200/80 transition active:scale-95 flex items-center justify-center gap-1 shrink-0">
+                    <span id="pitchLabel">2D</span>
+                </button>
+
+                <button id="myLocationBtn" title="Mostrar mi ubicación en tiempo real" class="bg-white/95 backdrop-blur-md hover:bg-slate-50 text-slate-800 font-bold text-xs min-w-[42px] min-h-[40px] px-3 py-2.5 rounded-2xl shadow-lg border border-slate-200/80 transition active:scale-95 flex items-center justify-center gap-1.5 shrink-0">
+                    <span id="locationDotIndicator" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                    <span class="hidden sm:inline">Mi ubicación</span>
+                    <svg class="w-4 h-4 sm:hidden text-[#004B85]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0013 3.06V1h-2v2.06A8.994 8.994 0 003.06 11H1v2h2.06A8.994 8.994 0 0011 20.94V23h2v-2.06A8.994 8.994 0 0020.94 13H23v-2h-2.06z"/>
+                    </svg>
+                </button>
+
+                <button id="resetViewBtn" title="Centrar Campus" class="bg-[#004B85] hover:bg-[#003763] text-white min-w-[42px] min-h-[40px] p-2.5 rounded-2xl shadow-lg transition active:scale-95 flex items-center justify-center shrink-0">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Mobile Filters Accordion -->
+        <div class="pointer-events-auto md:hidden relative" id="mobileFiltersMenuContainer">
+            <button
+                id="mobileFiltersToggleBtn"
+                type="button"
+                aria-expanded="false"
+                class="w-full bg-white/95 backdrop-blur-md shadow-md border border-slate-200/80 rounded-2xl px-3.5 py-2 min-h-[40px] flex items-center justify-between text-xs font-bold text-slate-800 active:scale-[0.99] transition"
+            >
+                <div class="flex items-center gap-2 min-w-0">
+                    <svg class="w-4 h-4 text-[#004B85] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/>
+                    </svg>
+                    <span>Filtros y Capas</span>
+                    <span id="mobileActiveFiltersBadge" class="bg-[#004B85]/10 text-[#004B85] font-extrabold text-[11px] px-2 py-0.5 rounded-full">
+                        3 activas
+                    </span>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <span id="mobileFiltersActionHint" class="text-[11px] text-slate-400 font-medium">Desplegar</span>
+                    <svg id="mobileFiltersChevron" class="w-4 h-4 text-slate-500 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/>
+                    </svg>
+                </div>
+            </button>
+            <div
+                id="mobileFiltersDropdown"
+                class="hidden mt-1.5 bg-white/98 backdrop-blur-xl rounded-2xl shadow-2xl border border-slate-200/90 p-2.5 z-30"
+            >
+                <div id="mobileFilterGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[46dvh] overflow-y-auto custom-scroll"></div>
+            </div>
+        </div>
+
+        <!-- Desktop Filter Pills -->
+        <div id="filterBar" class="hidden md:flex pointer-events-auto items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+
+        <!-- Location Status Toast -->
+        <div id="locationToast" class="hidden pointer-events-auto self-start bg-slate-900/95 backdrop-blur-md text-white text-xs font-medium px-3.5 py-2.5 rounded-2xl shadow-xl flex flex-wrap items-center gap-2.5 max-w-full sm:max-w-md border border-slate-700/70">
+            <span id="locationToastText" class="leading-snug">Buscando ubicación GPS...</span>
+            <button id="simulateLocationBtn" class="hidden bg-[#004B85] hover:bg-[#0066B2] text-white font-bold text-[11px] px-2.5 py-1.5 rounded-lg transition shrink-0">
+                📍 Marcar punto en el mapa
+            </button>
+        </div>
+    </header>
+
+    <!-- Desktop Left Sidebar Directory -->
+    <div class="hidden md:block fixed top-[168px] bottom-[68px] left-0 right-0 z-10 pointer-events-none max-w-screen-2xl mx-auto px-3 md:px-4">
+        <aside id="desktopSidebar" class="pointer-events-auto flex flex-col w-80 h-full bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden transition-all">
+            <div class="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+                <div>
+                    <h2 class="text-sm font-extrabold text-slate-900">Edificios y Puntos</h2>
+                    <p id="buildingCountText" class="text-[11px] text-slate-500 font-medium">Mostrando todos los sectores</p>
+                </div>
+                <span class="text-xs font-bold bg-[#004B85]/10 text-[#004B85] px-2.5 py-1 rounded-full" id="countBadge">0</span>
+            </div>
+            <div id="sidebarList" class="flex-1 overflow-y-auto custom-scroll p-2.5 space-y-1.5"></div>
+        </aside>
+    </div>
+
+    <!-- Selected Building Detail Card -->
+    <div id="detailCard" class="fixed safe-detail-card left-2.5 right-2.5 md:left-auto md:right-16 md:w-96 bg-white/98 backdrop-blur-xl rounded-3xl shadow-2xl border border-slate-200 z-30 transform translate-y-[130%] opacity-0 transition-all duration-300 pointer-events-none max-h-[62dvh] flex flex-col">
+        <div class="p-3.5 md:p-5 overflow-y-auto custom-scroll">
+            <div class="flex items-start justify-between gap-2.5">
+                <div class="flex items-center gap-2.5 md:gap-3 min-w-0">
+                    <div id="detailBadge" class="w-11 h-11 md:w-12 md:h-12 rounded-2xl flex items-center justify-center text-white font-display font-extrabold text-base md:text-lg shadow-md shrink-0">
+                        A
+                    </div>
+                    <div class="min-w-0">
+                        <span id="detailCategory" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                            Patrimonial
+                        </span>
+                        <h3 id="detailTitle" class="text-sm sm:text-base md:text-lg font-extrabold text-slate-900 mt-0.5 leading-snug">
+                            Edificio A — Aula Magna
+                        </h3>
+                    </div>
+                </div>
+                <button id="closeDetailBtn" aria-label="Cerrar tarjeta" class="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 transition shrink-0">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <p id="detailDesc" class="text-xs md:text-sm text-slate-600 mt-2.5 leading-relaxed"></p>
+            <div id="detailTags" class="flex flex-wrap gap-1.5 mt-2.5"></div>
+
+            <div class="mt-3.5 pt-3 border-t border-slate-100 grid grid-cols-3 gap-1.5 sm:flex sm:items-center sm:justify-between sm:gap-2">
+                <button id="flyToBuildingBtn" class="bg-[#004B85] hover:bg-[#003763] text-white text-xs font-bold min-h-[40px] py-2.5 px-2.5 sm:px-3 rounded-xl shadow-sm transition flex items-center justify-center gap-1.5">
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                    <span>Acercar</span>
+                </button>
+                <button id="routeBuildingBtn" class="sm:flex-1 bg-red-600 hover:bg-red-700 text-white text-xs font-bold min-h-[40px] py-2.5 px-2.5 sm:px-3 rounded-xl shadow-sm transition flex items-center justify-center gap-1.5">
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
+                    <span>Ruta</span>
+                </button>
+                <a id="googleMapsLink" href="#" target="_blank" rel="noopener noreferrer" class="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold min-h-[40px] py-2.5 px-2.5 sm:px-3 rounded-xl transition flex items-center justify-center gap-1">
+                    <span class="truncate">Maps</span>
+                    <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+                </a>
+            </div>
+            <div id="activeRouteBanner" class="hidden mt-2.5 pt-2.5 border-t border-red-100 flex items-center justify-between text-xs bg-red-50/80 text-red-900 px-3 py-2 rounded-xl">
+                <span id="routeInfoText" class="font-semibold">Ruta trazada en rojo</span>
+                <button id="clearRouteBtn" class="font-extrabold text-red-700 hover:underline ml-2 shrink-0">Borrar ruta</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Bottom Drawer Trigger & Transport Info Pill -->
+    <div class="fixed safe-bottom-bar left-2.5 right-2.5 z-20 flex items-center justify-between gap-2 pointer-events-none md:left-auto md:right-4">
+        <button id="mobileListToggle" class="md:hidden pointer-events-auto flex-1 bg-white/95 backdrop-blur-md text-slate-900 font-bold text-xs min-h-[46px] py-3 px-4 rounded-2xl shadow-xl border border-slate-200 flex items-center justify-center gap-2 active:scale-95 transition">
+            <svg class="w-4 h-4 text-[#004B85] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7"/></svg>
+            <span class="truncate">Explorar (<span id="mobileCountBadge">0</span>)</span>
+        </button>
+
+        <button id="transportBtn" class="pointer-events-auto bg-white/95 backdrop-blur-md hover:bg-slate-50 text-slate-800 font-bold text-xs min-h-[46px] py-3 px-3.5 rounded-2xl shadow-xl border border-slate-200 flex items-center gap-1.5 active:scale-95 transition shrink-0">
+            <span>🚌</span>
+            <span class="hidden sm:inline">Accesos y Transporte</span>
+            <span class="sm:hidden">Accesos</span>
+        </button>
+
+        <div class="hidden lg:flex pointer-events-auto bg-white/90 backdrop-blur-md text-[11px] text-slate-500 font-medium px-3 py-2 rounded-2xl shadow-md border border-slate-200/70 items-center gap-1.5">
+            <span>Motor:</span>
+            <span id="engineBadge" class="font-bold text-[#004B85]">MapLibre / Leaflet</span>
+            <span>•</span>
+            <span>UTFSM</span>
+        </div>
+    </div>
+
+    <!-- Mobile Full Directory Modal Sheet -->
+    <div id="mobileDrawer" class="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs hidden md:hidden transition-opacity">
+        <div id="mobileDrawerSheet" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-3xl max-h-[82dvh] flex flex-col shadow-2xl pb-[env(safe-area-inset-bottom,0px)]">
+            <div class="pt-2.5 pb-1 flex justify-center">
+                <span class="w-10 h-1.5 rounded-full bg-slate-300"></span>
+            </div>
+            <div class="px-4 pb-3 pt-1 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                    <h3 class="text-base font-extrabold text-slate-900">Directorio del Campus</h3>
+                    <p class="text-xs text-slate-500">Toca un edificio para ubicarlo en el mapa</p>
+                </div>
+                <button id="closeMobileDrawer" aria-label="Cerrar directorio" class="p-2.5 rounded-full bg-slate-100 active:bg-slate-200 text-slate-600">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div id="mobileDrawerList" class="flex-1 overflow-y-auto p-3 space-y-2 overscroll-contain"></div>
+        </div>
+    </div>
+
+    <!-- Transport & Access Modal -->
+    <div id="transportModal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs hidden items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-5 shadow-2xl border border-slate-100 max-h-[85dvh] overflow-y-auto">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div class="flex items-center gap-2.5">
+                    <span class="text-xl">🚌</span>
+                    <div>
+                        <h3 id="transportModalTitle" class="text-base font-extrabold text-slate-900">Accesos y Transporte USM</h3>
+                        <p id="transportModalSubtitle" class="text-[11px] text-slate-500 font-medium">Campus Casa Central • Valparaíso</p>
+                    </div>
+                </div>
+                <button id="closeTransportModal" class="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div id="transportModalBody" class="mt-3 space-y-3 text-xs text-slate-600"></div>
+            <button id="okTransportBtn" class="mt-4 w-full bg-[#004B85] hover:bg-[#003763] text-white font-bold text-xs py-3 rounded-2xl transition">
+                Entendido
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 0. CAMPUSES & SEDES CONFIGURATION
+        // ==========================================
+        const CAMPUSES = [
+            {
+                id: 'valparaiso',
+                tabLabel: 'Casa Central',
+                title: 'Campus Casa Central',
+                city: 'Valparaíso',
+                subtitle: 'Av. España 1680 • Cerro Los Placeres',
+                center: [-71.5950, -33.0354],
+                zoom: 16.5,
+                transport: {
+                    accesos: [
+                        '<strong>Portería Av. España (P1):</strong> Acceso principal frente al borde costero (escaleras monumentales y ascensor panorámico).',
+                        '<strong>Portería Valdés (P2):</strong> Pasaje Valdés, acceso directo al sector oriente y Edificios M y R.',
+                        '<strong>Portería Edificio P (P3):</strong> Acceso sur frente a Av. Placeres / San Luis.',
+                        '<strong>Portería Av. Placeres (P4):</strong> Acceso peatonal y vehicular por Cerro Los Placeres.'
+                    ],
+                    transporte: [
+                        '<strong>Metro Valparaíso (EFE):</strong> Estación <em>Portales</em> (a 6 min caminando por Av. España).',
+                        '<strong>Microbuses Av. España:</strong> Líneas 201–216, 500, 601–607, 901 (paradero UTFSM).',
+                        '<strong>Colectivos Cerro Placeres:</strong> Desde Valparaíso centro y Viña del Mar hacia Av. Placeres.'
+                    ]
+                }
+            },
+            {
+                id: 'san-joaquin',
+                tabLabel: 'San Joaquín',
+                title: 'Campus San Joaquín',
+                city: 'Santiago',
+                subtitle: 'Av. Vicuña Mackenna 3939 • San Joaquín',
+                center: [-70.6189, -33.4903],
+                zoom: 16.5,
+                transport: {
+                    accesos: [
+                        '<strong>Portería Vicuña Mackenna 1 (P1):</strong> Acceso peatonal sur frente a Metro Camino Agrícola.',
+                        '<strong>Portería Vicuña Mackenna 2 (P2):</strong> Acceso peatonal norte por Av. Vicuña Mackenna 3939.',
+                        '<strong>Ingreso Vehicular (P3):</strong> Acceso controlado para vehículos y bicicletas por sector sur-poniente.'
+                    ],
+                    transporte: [
+                        '<strong>Metro de Santiago (Línea 5):</strong> Estación <em>Camino Agrícola</em> (frente a P1) y Estación <em>San Joaquín</em>.',
+                        '<strong>Buses Red Metropolitana:</strong> Recorridos 210, 210v, 213e, F30n y D07.',
+                        '<strong>Ciclovía Vicuña Mackenna:</strong> Conexión directa con bicicleteros interiores.'
+                    ]
+                }
+            },
+            {
+                id: 'vitacura',
+                tabLabel: 'Vitacura',
+                title: 'Campus Vitacura',
+                city: 'Santiago',
+                subtitle: 'Av. Santa María 6400 • Vitacura',
+                center: [-70.5778, -33.3776],
+                zoom: 17.2,
+                transport: {
+                    accesos: [
+                        '<strong>Portería Principal Av. Santa María:</strong> Acceso peatonal y vehicular en Av. Santa María 6400, Vitacura.',
+                        '<strong>Estacionamientos y Bicicleteros:</strong> Sector interior con acceso controlado junto a portería.'
+                    ],
+                    transporte: [
+                        '<strong>Buses Red Metropolitana:</strong> Recorridos C03, C06, C09, C14 y 405c.',
+                        '<strong>Bus de Acercamiento USM:</strong> Servicios institucionales en horarios punta.',
+                        '<strong>Acceso Vial:</strong> Costanera Norte (salida Lo Curro / Santa María).'
+                    ]
+                }
+            },
+            {
+                id: 'vina-del-mar',
+                tabLabel: 'Sede Viña del Mar',
+                title: 'Sede Viña del Mar',
+                city: 'Viña del Mar',
+                subtitle: 'Av. Federico Santa María 6090 • El Olivar / Paso Hondo',
+                center: [-71.4862606293993, -33.036536990492515],
+                zoom: 16.5,
+                transport: {
+                    accesos: [
+                        '<strong>Portería Principal Av. Federico Santa María (P1):</strong> Acceso peatonal y vehicular.',
+                        '<strong>Ingreso Vehicular (P2):</strong> Sector sur junto a Edificio X.'
+                    ],
+                    transporte: [
+                        '<strong>Microbuses Gran Valparaíso:</strong> Líneas 101–114 y 301–309 por Troncal Urbano.',
+                        '<strong>Metro Valparaíso (EFE):</strong> Estación <em>El Salto</em> o <em>Quilpué</em>.',
+                        '<strong>Colectivos:</strong> Desde Viña del Mar centro, Quilpué y Villa Alemana.'
+                    ]
+                }
+            },
+            {
+                id: 'concepcion',
+                tabLabel: 'Sede Concepción',
+                title: 'Sede Concepción',
+                city: 'Hualpén',
+                subtitle: 'Arteaga Alemparte 943 • Hualpén, Biobío',
+                center: [-73.08488294364105, -36.784735548457896],
+                zoom: 16.5,
+                transport: {
+                    accesos: [
+                        '<strong>Portería 1 (P1):</strong> Acceso principal por Arteaga Alemparte 943 frente a Estación UTFSM.',
+                        '<strong>Porterías 2, 3 y 4:</strong> Accesos secundarios poniente, oriente y sur-poniente.'
+                    ],
+                    transporte: [
+                        '<strong>Biotrén (EFE Sur):</strong> Estación <em>UTFSM</em> (Línea 2) frente a Portería 1.',
+                        '<strong>Taxibuses Gran Concepción:</strong> Líneas por Arteaga Alemparte / Alessandri.'
+                    ]
+                }
+            }
+        ];
+
+        const CATEGORIES = [
+            { id: 'accesos', label: 'Porterías', icon: '🚪', color: '#D9272E' },
+            { id: 'edificios', label: 'Edificios', icon: '🏛️', color: '#002E5D' },
+            { id: 'departamentos', label: 'Departamentos', icon: '🎓', color: '#0066B2' },
+            { id: 'areas-verdes', label: 'Áreas Verdes', icon: '🌿', color: '#15803D' },
+            { id: 'alimentacion', label: 'Alimentación', icon: '🍽️', color: '#EA580C' },
+            { id: 'deportes', label: 'Deportes', icon: '🏅', color: '#EAB308' },
+            { id: 'servicios', label: 'Servicios', icon: '📚', color: '#7C3AED' }
+        ];
+
+        const CAMPUS_BUILDINGS = [
+            // --- VALPARAÍSO (CASA CENTRAL) ---
+            { id: 'edificio-a', campus: 'valparaiso', code: 'A', name: 'Edificio A — Aula Magna y Rectoría', category: 'edificios', floorInfo: 'Sector Norte • Frente a Av. España', coords: [-71.595575, -33.034947], description: 'Edificio principal de Casa Central orientado hacia Av. España. Alberga el Aula Magna, Rectoría, Salón de Honor y Estudios Humanísticos.', tags: ['Edificio A', 'Aula Magna', 'Rectoría'] },
+            { id: 'muro-testamento', campus: 'valparaiso', code: '📜', name: 'Muro del Testamento', category: 'edificios', floorInfo: 'Acceso Norte • Edificio A', coords: [-71.595743, -33.034549], description: 'Muro conmemorativo en la explanada norte del Edificio A con fragmentos del testamento de Don Federico Santa María Carrera.', tags: ['Testamento', 'Edificio A'] },
+            { id: 'edificio-i', campus: 'valparaiso', code: 'I', name: 'Edificio I — Acceso Av. España', category: 'edificios', floorInfo: 'Borde Norte • Escalinata Av. España', coords: [-71.595614, -33.034283], description: 'Pabellón de acceso y control situado en la terraza norte sobre Av. España.', tags: ['Edificio I', 'Av. España'] },
+            { id: 'edificio-b', campus: 'valparaiso', code: 'B', name: 'Edificio B', category: 'edificios', floorInfo: 'Sector Central • Alrededor de la Piscina', coords: [-71.595104, -33.035913], description: 'Gran edificio central que rodea la Piscina USM. Alberga Electrónica, Química, DIQA, Ingeniería Mecánica, Eléctrica y DEFIDER.', tags: ['Edificio B', 'Electrónica', 'Química', 'DEFIDER'] },
+            { id: 'edificio-c', campus: 'valparaiso', code: 'C', name: 'Edificio C', category: 'edificios', floorInfo: 'Sector Sur • Frente a Av. Placeres', coords: [-71.594616, -33.036182], description: 'Alberga Obras Civiles (LEMCO), DIMM, Ingeniería Mecánica, DIQA e Ingeniería Eléctrica.', tags: ['Edificio C', 'Obras Civiles', 'DIMM'] },
+            { id: 'edificio-d', campus: 'valparaiso', code: 'D', name: 'Edificio D', category: 'edificios', floorInfo: 'Ala Poniente • Patio Central', coords: [-71.596086, -33.035483], description: 'Sede del Departamento de Arquitectura e instalaciones de Ingeniería en Diseño.', tags: ['Edificio D', 'Arquitectura'] },
+            { id: 'edificio-e', campus: 'valparaiso', code: 'E', name: 'Edificio E', category: 'edificios', floorInfo: 'Ala Poniente • Contiguo a Edificio D', coords: [-71.596409, -33.035330], description: 'Sede del Departamento de Física y laboratorios principales de Ingeniería Eléctrica.', tags: ['Edificio E', 'Física', 'Eléctrica'] },
+            { id: 'edificio-f', campus: 'valparaiso', code: 'F', name: 'Edificio F', category: 'edificios', floorInfo: 'Sector Nor-Poniente • Terraza Costera', coords: [-71.596828, -33.034961], description: 'Alberga Informática (sala F310), Matemática, Ingeniería Comercial y Estudios Humanísticos.', tags: ['Edificio F', 'Informática', 'Matemática'] },
+            { id: 'edificio-f2', campus: 'valparaiso', code: 'F2', name: 'Edificio F2 (F1)', category: 'edificios', floorInfo: 'Sector Poniente • Entre E y F', coords: [-71.596261, -33.034967], description: 'Ala conectora entre E y F con dependencias de Industrias e Ingeniería Comercial.', tags: ['Edificio F2', 'Industrias'] },
+            { id: 'edificio-u', campus: 'valparaiso', code: 'U', name: 'Edificio U', category: 'edificios', floorInfo: 'Ala Oriente de Edificio A', coords: [-71.595052, -33.035099], description: 'Pabellón al oriente del Edificio A y del Patio Interior.', tags: ['Edificio U'] },
+            { id: 'edificio-k', campus: 'valparaiso', code: 'K', name: 'Edificio K', category: 'edificios', floorInfo: 'Borde Poniente • Subida San Luis', coords: [-71.595675, -33.036362], description: 'Edificio junto a Subida San Luis.', tags: ['Edificio K'] },
+            { id: 'edificio-q', campus: 'valparaiso', code: 'Q', name: 'Edificio Q', category: 'edificios', floorInfo: 'Borde Poniente • Subida San Luis', coords: [-71.595452, -33.036554], description: 'Pabellón anexo entre K y J.', tags: ['Edificio Q'] },
+            { id: 'edificio-j', campus: 'valparaiso', code: 'J', name: 'Edificio J', category: 'edificios', floorInfo: 'Av. Placeres / Subida San Luis', coords: [-71.595333, -33.036720], description: 'Edificio en la esquina de Av. Placeres con Subida San Luis.', tags: ['Edificio J'] },
+            { id: 'edificio-o', campus: 'valparaiso', code: 'O', name: 'Edificio O', category: 'edificios', floorInfo: 'Borde Poniente • Subida San Luis', coords: [-71.596012, -33.035941], description: 'Edificio situado junto a Subida San Luis.', tags: ['Edificio O'] },
+            { id: 'edificio-n', campus: 'valparaiso', code: 'N', name: 'Edificio N', category: 'edificios', floorInfo: 'Borde Poniente • Subida San Luis', coords: [-71.596161, -33.035814], description: 'Pabellón junto al Edificio O.', tags: ['Edificio N'] },
+            { id: 'edificio-t', campus: 'valparaiso', code: 'T', name: 'Edificio T', category: 'edificios', floorInfo: 'Extremo Nor-Poniente • Av. España', coords: [-71.597618, -33.035327], description: 'Edificio aislado en el vértice nor-poniente entre Av. España y Subida San Luis.', tags: ['Edificio T'] },
+            { id: 'edificio-l', campus: 'valparaiso', code: 'L', name: 'Edificio L', category: 'edificios', floorInfo: 'Costado Poniente Cancha de Pasto', coords: [-71.594452, -33.035084], description: 'Pabellón en el borde poniente de la Cancha de Pasto.', tags: ['Edificio L'] },
+            { id: 'edificio-h', campus: 'valparaiso', code: 'H', name: 'Museo UTFSM', category: 'edificios', floorInfo: 'Terraza Norte • Mirador Av. España', coords: [-71.594675, -33.034476], description: 'Museo Institucional (Edificio H) sobre la ladera hacia Av. España.', tags: ['Museo UTFSM', 'Edificio H'] },
+            { id: 'edificio-m', campus: 'valparaiso', code: 'M', name: 'Edificio M', category: 'edificios', floorInfo: 'Sector Oriente • Pasaje Valdés', coords: [-71.593018, -33.035038], description: 'Edificio académico junto a Pasaje Valdés.', tags: ['Edificio M'] },
+            { id: 'edificio-m2', campus: 'valparaiso', code: 'M2', name: 'Edificio M2', category: 'edificios', floorInfo: 'Sector Oriente • Contiguo a M', coords: [-71.593300, -33.035043], description: 'Pabellón anexo al poniente del Edificio M.', tags: ['Edificio M2'] },
+            { id: 'edificio-r', campus: 'valparaiso', code: 'R', name: 'Edificio R', category: 'edificios', floorInfo: 'Av. Placeres / Pasaje Valdés', coords: [-71.592959, -33.035865], description: 'Edificio en la esquina de Av. Placeres con Pasaje Valdés.', tags: ['Edificio R'] },
+            { id: 'edificio-r2', campus: 'valparaiso', code: 'R2', name: 'Edificio R2', category: 'edificios', floorInfo: 'Sector Sur-Oriente • Contiguo a R', coords: [-71.593302, -33.035819], description: 'Pabellón anexo al poniente del Edificio R.', tags: ['Edificio R2'] },
+            { id: 'edificio-matta', campus: 'valparaiso', code: 'MATTA', name: 'Edificio Matta', category: 'edificios', floorInfo: 'Av. Placeres / Av. Matta', coords: [-71.592901, -33.036391], description: 'Talleres y dependencias de Ingeniería en Diseño.', tags: ['Edificio Matta'] },
+            { id: 'edificio-p', campus: 'valparaiso', code: 'P', name: 'Edificio P', category: 'edificios', floorInfo: 'Av. Placeres / San Luis', coords: [-71.594317, -33.036732], description: 'Edificio en la acera sur de Av. Placeres.', tags: ['Edificio P'] },
+            { id: 'edificio-p2', campus: 'valparaiso', code: 'P2', name: 'Edificio P2', category: 'edificios', floorInfo: 'Calle San Luis', coords: [-71.594106, -33.037167], description: 'Anexo sur del Edificio P.', tags: ['Edificio P2'] },
+            { id: 'edificio-federacion', campus: 'valparaiso', code: 'FED', name: 'Federación de Estudiantes (FEUTFSM)', category: 'edificios', floorInfo: 'Sector Oriente • Pasaje Valdés', coords: [-71.59260809356002, -33.035078738360816], description: 'Sede de la Federación de Estudiantes (FEUTFSM).', tags: ['FEUTFSM'] },
+            { id: 'edificio-bari', campus: 'valparaiso', code: 'BARI', name: 'Edificio Bari', category: 'edificios', floorInfo: 'General Bari / Av. España', coords: [-71.592115, -33.033968], description: 'Complejo Bari en el sector nor-oriente.', tags: ['Edificio Bari'] },
+            { id: 'edificio-bari-2', campus: 'valparaiso', code: 'BARI 2', name: 'Edificio Bari 2', category: 'edificios', floorInfo: 'Complejo Bari', coords: [-71.591891, -33.034161], description: 'Segundo cuerpo del complejo Bari.', tags: ['Edificio Bari 2'] },
+            { id: 'edificio-magister', campus: 'valparaiso', code: 'MAG', name: 'Edificio Magíster', category: 'edificios', floorInfo: 'General Bari', coords: [-71.592296, -33.034318], description: 'Dependencias de postgrado y magíster.', tags: ['Magíster'] },
+            { id: 'admision-usm', campus: 'valparaiso', code: '🎯', name: 'Admisión USM', category: 'edificios', floorInfo: 'Sector Central', coords: [-71.595763, -33.035100], description: 'Oficina de Admisión para postulantes y visitas guiadas.', tags: ['Admisión'] },
+            { id: 'patio-central', campus: 'valparaiso', code: '🌿', name: 'Patio Central', category: 'areas-verdes', floorInfo: 'Entre Edificios A y D', coords: [-71.595703, -33.035355], description: 'Explanada ajardinada de encuentro estudiantil.', tags: ['Patio Central'] },
+            { id: 'patio-canon', campus: 'valparaiso', code: '⚓', name: 'Patio del Cañón', category: 'areas-verdes', floorInfo: 'Ala Poniente', coords: [-71.597002, -33.035351], description: 'Patio histórico con antiguo cañón naval.', tags: ['Patio del Cañón'] },
+            { id: 'plaza-magnolios', campus: 'valparaiso', code: '🌸', name: 'Plaza Los Magnolios', category: 'areas-verdes', floorInfo: 'Sector Central', coords: [-71.594541, -33.035654], description: 'Plaza interior rodeada de magnolios.', tags: ['Plaza Los Magnolios'] },
+            { id: 'cancha-pasto', campus: 'valparaiso', code: '⚽', name: 'Cancha de Pasto', category: 'areas-verdes', floorInfo: 'Contiguo a Edificio L', coords: [-71.593959, -33.034962], description: 'Cancha de pasto de Casa Central.', tags: ['Cancha de Pasto'] },
+            { id: 'biblioteca-central', campus: 'valparaiso', code: '📚', name: 'Biblioteca Central', category: 'servicios', floorInfo: 'Sector Central', coords: [-71.595082, -33.035183], description: 'Salas de estudio, hemeroteca y préstamos.', tags: ['Biblioteca'] },
+            { id: 'policlinico-sansanito', campus: 'valparaiso', code: '🏥', name: 'Policlínico Sansanito — UTFSM', category: 'servicios', floorInfo: 'Sector Oriente', coords: [-71.593306, -33.035906], description: 'Servicio médico y de enfermería estudiantil.', tags: ['Salud', 'Sansanito'] },
+            { id: 'casino', campus: 'valparaiso', code: '🍽️', name: 'Casino Central', category: 'alimentacion', floorInfo: 'Sector Central', coords: [-71.595898, -33.035474], description: 'Comedor universitario principal con menú diario y microondas.', tags: ['Casino', 'Almuerzos'] },
+            { id: 'cafeteria-vivendum', campus: 'valparaiso', code: '☕', name: 'Cafetería Vivendum', category: 'alimentacion', floorInfo: 'Sector Central-Poniente', coords: [-71.595912, -33.035990], description: 'Café de especialidad, snacks y sándwiches.', tags: ['Café'] },
+            { id: 'cafeteria-nurys', campus: 'valparaiso', code: '🥐', name: "Cafetería Nury's", category: 'alimentacion', floorInfo: 'Sector Sur-Oriente', coords: [-71.594581, -33.036243], description: 'Sándwiches, café y repostería.', tags: ["Nury's"] },
+            { id: 'piscina', campus: 'valparaiso', code: '🏊', name: 'Piscina USM', category: 'deportes', floorInfo: 'Patio Interior Edificio B', coords: [-71.59514569792655, -33.03553412653964], description: 'Piscina administrada por DEFIDER.', tags: ['Piscina', 'DEFIDER'] },
+            { id: 'sala-maquinas', campus: 'valparaiso', code: '🏋️', name: 'Gimnasio I', category: 'deportes', floorInfo: 'Sector Piscina', coords: [-71.595509, -33.035842], description: 'Sala de máquinas y acondicionamiento físico.', tags: ['Gimnasio I'] },
+            { id: 'canchas-multiuso', campus: 'valparaiso', code: '🏀', name: 'Canchas Multiuso', category: 'deportes', floorInfo: 'Sector Oriente', coords: [-71.592741, -33.035707], description: 'Canchas exteriores multiuso DEFIDER.', tags: ['Multiuso'] },
+            { id: 'porteria-espana', campus: 'valparaiso', code: 'P1', name: 'Portería Av. España (Acceso Principal)', category: 'accesos', floorInfo: 'Av. España 1680', coords: [-71.595700, -33.034287], description: 'Acceso peatonal emblemático desde Av. España.', tags: ['Portería'] },
+            { id: 'porteria-valdes', campus: 'valparaiso', code: 'P2', name: 'Portería Valdés UTFSM', category: 'accesos', floorInfo: 'Pasaje Valdés', coords: [-71.592768, -33.035224], description: 'Acceso peatonal y vehicular por Pasaje Valdés.', tags: ['Portería'] },
+            { id: 'porteria-edificio-p', campus: 'valparaiso', code: 'P3', name: 'Portería Edificio P', category: 'accesos', floorInfo: 'Av. Placeres / San Luis', coords: [-71.594324, -33.036639], description: 'Acceso al sector sur frente a Av. Placeres.', tags: ['Portería'] },
+            { id: 'porteria-placeres', campus: 'valparaiso', code: 'P4', name: 'Portería Av. Placeres', category: 'accesos', floorInfo: 'Av. Placeres / Edificio C', coords: [-71.595204, -33.036812], description: 'Acceso peatonal y vehicular por Av. Placeres.', tags: ['Portería'] },
+
+            // --- SAN JOAQUÍN ---
+            { id: 'sj-porteria-vm-1', campus: 'san-joaquin', code: 'P1', name: 'Portería Vicuña Mackenna 1', category: 'accesos', floorInfo: 'Av. Vicuña Mackenna 3939', coords: [-70.61787512662401, -33.49140256161122], description: 'Acceso peatonal sur frente a Metro Camino Agrícola.', tags: ['San Joaquín', 'Portería'] },
+            { id: 'sj-porteria-vm-2', campus: 'san-joaquin', code: 'P2', name: 'Portería Vicuña Mackenna 2', category: 'accesos', floorInfo: 'Av. Vicuña Mackenna', coords: [-70.61815623962895, -33.490334851250104], description: 'Acceso peatonal norte por Av. Vicuña Mackenna.', tags: ['San Joaquín', 'Portería'] },
+            { id: 'sj-ingreso-vehicular', campus: 'san-joaquin', code: 'P3', name: 'Ingreso Vehicular San Joaquín', category: 'accesos', floorInfo: 'Sector Sur-Poniente', coords: [-70.61978292220226, -33.49171959294985], description: 'Entrada vehicular principal del Campus San Joaquín.', tags: ['San Joaquín', 'Vehicular'] },
+            { id: 'sj-edificio-a', campus: 'san-joaquin', code: 'A', name: 'Edificio A — San Joaquín', category: 'edificios', floorInfo: 'Sector Oriente', coords: [-70.61830715404093, -33.4909726701767], description: 'Oficinas administrativas, salas y atención estudiantil.', tags: ['San Joaquín', 'Edificio A'] },
+            { id: 'sj-edificio-b-norte', campus: 'san-joaquin', code: 'B', name: 'Edificio B (Norte) — San Joaquín', category: 'edificios', floorInfo: 'Sector Nor-Oriente', coords: [-70.61878084808396, -33.48967390071939], description: 'Ala nor-oriente del Edificio B.', tags: ['San Joaquín', 'Edificio B'] },
+            { id: 'sj-edificio-b-poniente', campus: 'san-joaquin', code: 'B', name: 'Edificio B (Poniente) — San Joaquín', category: 'edificios', floorInfo: 'Sector Nor-Poniente', coords: [-70.61972742565463, -33.489979190823284], description: 'Ala nor-poniente del Edificio B.', tags: ['San Joaquín', 'Edificio B'] },
+            { id: 'sj-edificio-c', campus: 'san-joaquin', code: 'C', name: 'Edificio C — San Joaquín', category: 'edificios', floorInfo: 'Sector Central', coords: [-70.61886421619401, -33.490950511403874], description: 'Aulas docentes y laboratorios.', tags: ['San Joaquín', 'Edificio C'] },
+            { id: 'sj-edificio-f-oriente', campus: 'san-joaquin', code: 'F', name: 'Edificio F (Oriente) — San Joaquín', category: 'edificios', floorInfo: 'Sector Oriente', coords: [-70.61847592841417, -33.49035530168279], description: 'Pabellón oriente del Edificio F.', tags: ['San Joaquín', 'Edificio F'] },
+            { id: 'sj-edificio-f-poniente', campus: 'san-joaquin', code: 'F', name: 'Edificio F (Poniente) — San Joaquín', category: 'edificios', floorInfo: 'Sector Central-Poniente', coords: [-70.6195437543519, -33.49056537321802], description: 'Pabellón poniente del Edificio F.', tags: ['San Joaquín', 'Edificio F'] },
+            { id: 'sj-edificio-k', campus: 'san-joaquin', code: 'K', name: 'Edificio K — San Joaquín', category: 'edificios', floorInfo: 'Sector Sur', coords: [-70.61916881839775, -33.49162197631167], description: 'Edificio K próximo al ingreso vehicular.', tags: ['San Joaquín', 'Edificio K'] },
+            { id: 'sj-edificio-l', campus: 'san-joaquin', code: 'L', name: 'Edificio L — San Joaquín', category: 'edificios', floorInfo: 'Sector Poniente', coords: [-70.61986568521597, -33.49099917615823], description: 'Laboratorios y dependencias académicas.', tags: ['San Joaquín', 'Edificio L'] },
+            { id: 'sj-edificio-e1', campus: 'san-joaquin', code: 'E1', name: 'Edificio E1 — San Joaquín', category: 'edificios', floorInfo: 'Complejo E', coords: [-70.62037953196331, -33.490073424981716], description: 'Pabellón E1 del complejo poniente.', tags: ['San Joaquín', 'E1'] },
+            { id: 'sj-edificio-e2', campus: 'san-joaquin', code: 'E2', name: 'Edificio E2 — San Joaquín', category: 'edificios', floorInfo: 'Complejo E', coords: [-70.62033787303011, -33.4902932503461], description: 'Pabellón E2 entre E1 y E3.', tags: ['San Joaquín', 'E2'] },
+            { id: 'sj-edificio-e3', campus: 'san-joaquin', code: 'E3', name: 'Edificio E3 — San Joaquín', category: 'edificios', floorInfo: 'Complejo E', coords: [-70.62034246270127, -33.49047233651624], description: 'Pabellón E3 del complejo poniente.', tags: ['San Joaquín', 'E3'] },
+            { id: 'sj-aula-magna', campus: 'san-joaquin', code: 'AM', name: 'Aula Magna — San Joaquín', category: 'edificios', alwaysShowLabel: true, floorInfo: 'Sector Central', coords: [-70.61883804710418, -33.4904634717707], description: 'Auditorio principal del Campus San Joaquín.', tags: ['Aula Magna'] },
+            { id: 'sj-patio-lamparas', campus: 'san-joaquin', code: '🏛️', name: 'Patio de las Lámparas — San Joaquín', category: 'edificios', alwaysShowLabel: true, floorInfo: 'Contiguo a Aula Magna', coords: [-70.61904999316346, -33.49046563030502], description: 'Gran hall techado de encuentro estudiantil.', tags: ['Patio de las Lámparas'] },
+            { id: 'sj-cancha-futbol', campus: 'san-joaquin', code: '⚽', name: 'Cancha de Fútbol — San Joaquín', category: 'deportes', floorInfo: 'Sector Sur-Poniente', coords: [-70.61957397646466, -33.49108858637357], description: 'Cancha de fútbol DEFIDER.', tags: ['Fútbol'] },
+            { id: 'sj-cancha-tenis', campus: 'san-joaquin', code: '🎾', name: 'Cancha de Tenis — San Joaquín', category: 'deportes', floorInfo: 'Sector Poniente', coords: [-70.61989907260072, -33.4907703692743], description: 'Cancha de tenis DEFIDER.', tags: ['Tenis'] },
+            { id: 'sj-gimnasio', campus: 'san-joaquin', code: '🏋️', name: 'Gimnasio — San Joaquín', category: 'deportes', floorInfo: 'Sector Central-Poniente', coords: [-70.61958652214011, -33.49054690633094], description: 'Gimnasio techado DEFIDER.', tags: ['Gimnasio'] },
+            { id: 'sj-cancha-voleibol-playa', campus: 'san-joaquin', code: '🏐', name: 'Cancha Voleibol Playa — San Joaquín', category: 'deportes', floorInfo: 'Sector Central-Poniente', coords: [-70.6195381072398, -33.49082969546447], description: 'Cancha de vóleibol playa de arena.', tags: ['Vóleibol'] },
+            { id: 'sj-cancha-basketball', campus: 'san-joaquin', code: '🏀', name: 'Cancha de Basketball — San Joaquín', category: 'deportes', floorInfo: 'Sector Central-Poniente', coords: [-70.619344119132, -33.49079570914446], description: 'Cancha exterior de básquetbol.', tags: ['Básquetbol'] },
+            { id: 'sj-patio-central', campus: 'san-joaquin', code: '🌿', name: 'Patio Central — San Joaquín', category: 'areas-verdes', floorInfo: 'Sector Central', coords: [-70.61877300320337, -33.489977749973335], description: 'Área verde y explanada central.', tags: ['Patio Central'] },
+            { id: 'sj-biblioteca', campus: 'san-joaquin', code: '📚', name: 'Biblioteca — San Joaquín', category: 'servicios', floorInfo: 'Sector Oriente', coords: [-70.61838215415054, -33.49039718040441], description: 'Biblioteca con salas de estudio y préstamos.', tags: ['Biblioteca'] },
+            { id: 'sj-sansanito', campus: 'san-joaquin', code: '🏥', name: 'Sansanito — San Joaquín', category: 'servicios', floorInfo: 'Sector Sur-Poniente', coords: [-70.6197919823087, -33.491220182988044], description: 'Servicio médico estudiantil Sansanito.', tags: ['Sansanito', 'Salud'] },
+            { id: 'sj-casino', campus: 'san-joaquin', code: '🍽️', name: 'Casino — San Joaquín', category: 'alimentacion', floorInfo: 'Sector Central', coords: [-70.61930222405772, -33.49053426449872], description: 'Comedor universitario principal.', tags: ['Casino'] },
+            { id: 'sj-kioskos', campus: 'san-joaquin', code: '🥪', name: 'Kioskos — San Joaquín', category: 'alimentacion', floorInfo: 'Sector Central', coords: [-70.61882886359088, -33.491068428395714], description: 'Snacks, café y colaciones al paso.', tags: ['Kioskos'] },
+
+            // --- VITACURA ---
+            { id: 'vit-porteria', campus: 'vitacura', code: 'P1', name: 'Portería Principal — Vitacura', category: 'accesos', floorInfo: 'Av. Santa María 6400', coords: [-70.57712229574805, -33.37868792478909], description: 'Acceso peatonal y vehicular principal del Campus Vitacura.', tags: ['Vitacura', 'Portería'] },
+            { id: 'vit-edificio-a', campus: 'vitacura', code: 'A', name: 'Edificio A — Vitacura', category: 'edificios', floorInfo: 'Sector Oriente', coords: [-70.57708623374572, -33.377416358532514], description: 'Edificio A del Campus Vitacura.', tags: ['Vitacura', 'A'] },
+            { id: 'vit-edificio-b', campus: 'vitacura', code: 'B', name: 'Edificio B — Vitacura', category: 'edificios', floorInfo: 'Sector Nor-Oriente', coords: [-70.57722584233117, -33.376952597601274], description: 'Edificio B del Campus Vitacura.', tags: ['Vitacura', 'B'] },
+            { id: 'vit-edificio-c', campus: 'vitacura', code: 'C', name: 'Edificio C — Vitacura', category: 'edificios', floorInfo: 'Sector Central', coords: [-70.57771489656196, -33.37727596120099], description: 'Edificio C del Campus Vitacura.', tags: ['Vitacura', 'C'] },
+            { id: 'vit-edificio-d1', campus: 'vitacura', code: 'D1', name: 'Edificio D1 — Vitacura', category: 'edificios', floorInfo: 'Sector Nor-Poniente', coords: [-70.57856071190787, -33.37711210856151], description: 'Pabellón D1 del Campus Vitacura.', tags: ['Vitacura', 'D1'] },
+            { id: 'vit-edificio-d2', campus: 'vitacura', code: 'D2', name: 'Edificio D2 — Vitacura', category: 'edificios', floorInfo: 'Sector Norte', coords: [-70.57816938518394, -33.376998333696974], description: 'Pabellón D2 del Campus Vitacura.', tags: ['Vitacura', 'D2'] },
+            { id: 'vit-edificio-e', campus: 'vitacura', code: 'E', name: 'Edificio E — Vitacura', category: 'edificios', floorInfo: 'Sector Poniente', coords: [-70.57833357746598, -33.37729978628635], description: 'Edificio E del Campus Vitacura.', tags: ['Vitacura', 'E'] },
+            { id: 'vit-edificio-f', campus: 'vitacura', code: 'F', name: 'Edificio F — Vitacura', category: 'edificios', floorInfo: 'Sector Sur-Central', coords: [-70.57800732188889, -33.377575578960396], description: 'Edificio F del Campus Vitacura.', tags: ['Vitacura', 'F'] },
+            { id: 'vit-edificio-g', campus: 'vitacura', code: 'G', name: 'Edificio G — Vitacura', category: 'edificios', floorInfo: 'Sector Sur-Poniente', coords: [-70.57850782673898, -33.377630523071836], description: 'Edificio G del Campus Vitacura.', tags: ['Vitacura', 'G'] },
+            { id: 'vit-biblioteca', campus: 'vitacura', code: '📚', name: 'Biblioteca — Vitacura', category: 'servicios', floorInfo: 'Sector Nor-Poniente', coords: [-70.57823054901826, -33.37706198364737], description: 'Biblioteca del Campus Vitacura.', tags: ['Biblioteca'] },
+            { id: 'vit-patio-central', campus: 'vitacura', code: '🌿', name: 'Patio Central — Vitacura', category: 'areas-verdes', floorInfo: 'Sector Central', coords: [-70.57769787696405, -33.37749412965524], description: 'Área verde y explanada central.', tags: ['Patio Central'] },
+            { id: 'vit-sala-maquinas', campus: 'vitacura', code: '🏋️', name: 'Sala de Máquinas — Vitacura', category: 'deportes', floorInfo: 'Sector Nor-Poniente', coords: [-70.57863131692802, -33.377155680092415], description: 'Sala de máquinas DEFIDER Vitacura.', tags: ['Deportes'] },
+
+            // --- VIÑA DEL MAR ---
+            { id: 'vdm-porteria', campus: 'vina-del-mar', code: 'P1', name: 'Portería Principal — Sede Viña del Mar', category: 'accesos', floorInfo: 'Av. Federico Santa María 6090', coords: [-71.48534506374669, -33.035690652474344], description: 'Acceso principal de la Sede Viña del Mar.', tags: ['Viña del Mar', 'Portería'] },
+            { id: 'vdm-ingreso-vehicular', campus: 'vina-del-mar', code: 'P2', name: 'Ingreso Vehicular — Sede Viña del Mar', category: 'accesos', floorInfo: 'Sector Sur', coords: [-71.48514591782414, -33.03923551398735], description: 'Entrada vehicular en el sector sur.', tags: ['Viña del Mar', 'Vehicular'] },
+            { id: 'vdm-cancha-deportiva', campus: 'vina-del-mar', code: '⚽', name: 'Cancha Deportiva — Sede Viña del Mar', category: 'deportes', floorInfo: 'Sector Poniente', coords: [-71.48872466440655, -33.03599195877388], description: 'Cancha deportiva DEFIDER.', tags: ['Fútbol'] },
+            { id: 'vdm-cancha-tenis', campus: 'vina-del-mar', code: '🎾', name: 'Cancha de Tenis — Sede Viña del Mar', category: 'deportes', floorInfo: 'Sector Sur-Oriente', coords: [-71.48597542772113, -33.03820490550825], description: 'Cancha de tenis DEFIDER.', tags: ['Tenis'] },
+            { id: 'vdm-multicancha', campus: 'vina-del-mar', code: '🏀', name: 'Multicancha — Sede Viña del Mar', category: 'deportes', floorInfo: 'Sector Sur-Oriente', coords: [-71.48587989691814, -33.03844509261245], description: 'Multicancha exterior DEFIDER.', tags: ['Multicancha'] },
+            { id: 'vdm-gimnasio', campus: 'vina-del-mar', code: '🏋️', name: 'Gimnasio — Sede Viña del Mar', category: 'deportes', floorInfo: 'Sector Poniente', coords: [-71.48795079877125, -33.03638474271802], description: 'Gimnasio techado DEFIDER.', tags: ['Gimnasio'] },
+            { id: 'vdm-patio-central', campus: 'vina-del-mar', code: '🌿', name: 'Patio Central — Sede Viña del Mar', category: 'areas-verdes', floorInfo: 'Sector Poniente', coords: [-71.48751608733485, -33.03614798423416], description: 'Explanada central de encuentro estudiantil.', tags: ['Patio Central'] },
+            { id: 'vdm-biblioteca', campus: 'vina-del-mar', code: '📚', name: 'Biblioteca — Sede Viña del Mar', category: 'servicios', floorInfo: 'Sector Central-Poniente', coords: [-71.48713215687515, -33.03639574970364], description: 'Biblioteca con salas de estudio.', tags: ['Biblioteca'] },
+            { id: 'vdm-edificio-a', campus: 'vina-del-mar', code: 'A', name: 'Edificio A — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Central-Poniente', coords: [-71.48686015370278, -33.03632883935671], description: 'Edificio A de la Sede Viña del Mar.', tags: ['A'] },
+            { id: 'vdm-edificio-b', campus: 'vina-del-mar', code: 'B', name: 'Edificio B — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Central', coords: [-71.4866057695732, -33.03667622886872], description: 'Edificio B de la Sede Viña del Mar.', tags: ['B'] },
+            { id: 'vdm-edificio-c', campus: 'vina-del-mar', code: 'C', name: 'Edificio C — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Sur-Central', coords: [-71.4860335650028, -33.036771665596035], description: 'Edificio C de la Sede Viña del Mar.', tags: ['C'] },
+            { id: 'vdm-edificio-d', campus: 'vina-del-mar', code: 'D', name: 'Edificio D — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Sur-Poniente', coords: [-71.48699222740969, -33.03686989183215], description: 'Edificio D de la Sede Viña del Mar.', tags: ['D'] },
+            { id: 'vdm-edificio-j', campus: 'vina-del-mar', code: 'J', name: 'Edificio J — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Oriente', coords: [-71.48542385172908, -33.03650939618713], description: 'Edificio J de la Sede Viña del Mar.', tags: ['J'] },
+            { id: 'vdm-edificio-m', campus: 'vina-del-mar', code: 'M', name: 'Edificio M — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Nor-Oriente', coords: [-71.48575681882522, -33.03634490642615], description: 'Edificio M de la Sede Viña del Mar.', tags: ['M'] },
+            { id: 'vdm-edificio-p', campus: 'vina-del-mar', code: 'P', name: 'Edificio P — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Norte', coords: [-71.48643474386606, -33.03612080569902], description: 'Edificio P de la Sede Viña del Mar.', tags: ['P'] },
+            { id: 'vdm-edificio-e', campus: 'vina-del-mar', code: 'E', name: 'Edificio E — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Poniente', coords: [-71.48753966202867, -33.03667341805637], description: 'Edificio E de la Sede Viña del Mar.', tags: ['E'] },
+            { id: 'vdm-edificio-g', campus: 'vina-del-mar', code: 'G', name: 'Edificio G — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Poniente', coords: [-71.48742408669138, -33.03633579788301], description: 'Edificio G de la Sede Viña del Mar.', tags: ['G'] },
+            { id: 'vdm-edificio-f', campus: 'vina-del-mar', code: 'F', name: 'Edificio F — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Poniente', coords: [-71.4878944378408, -33.036336028717464], description: 'Edificio F de la Sede Viña del Mar.', tags: ['F'] },
+            { id: 'vdm-edificio-r', campus: 'vina-del-mar', code: 'R', name: 'Edificio R — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Nor-Poniente', coords: [-71.48816083516786, -33.036078158138395], description: 'Edificio R de la Sede Viña del Mar.', tags: ['R'] },
+            { id: 'vdm-edificio-h1', campus: 'vina-del-mar', code: 'H1', name: 'Edificio H1 — Sede Viña del Mar', category: 'edificios', floorInfo: 'Complejo H', coords: [-71.48723176075598, -33.03604933835738], description: 'Pabellón H1.', tags: ['H1'] },
+            { id: 'vdm-edificio-h2', campus: 'vina-del-mar', code: 'H2', name: 'Edificio H2 — Sede Viña del Mar', category: 'edificios', floorInfo: 'Complejo H', coords: [-71.48777192568039, -33.03571655154227], description: 'Pabellón H2.', tags: ['H2'] },
+            { id: 'vdm-edificio-w', campus: 'vina-del-mar', code: 'W', name: 'Edificio W — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Sur', coords: [-71.48605586548426, -33.037249602941934], description: 'Edificio W.', tags: ['W'] },
+            { id: 'vdm-edificio-t', campus: 'vina-del-mar', code: 'T', name: 'Edificio T — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Sur', coords: [-71.48602462571819, -33.037442407107235], description: 'Edificio T.', tags: ['T'] },
+            { id: 'vdm-edificio-i', campus: 'vina-del-mar', code: 'I', name: 'Edificio I — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Sur-Oriente', coords: [-71.48561964306107, -33.03745251242925], description: 'Edificio I.', tags: ['I'] },
+            { id: 'vdm-edificio-u', campus: 'vina-del-mar', code: 'U', name: 'Edificio U — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Sur-Oriente', coords: [-71.48535653268425, -33.03745218022672], description: 'Edificio U.', tags: ['U'] },
+            { id: 'vdm-edificio-s', campus: 'vina-del-mar', code: 'S', name: 'Edificio S — Sede Viña del Mar', category: 'edificios', floorInfo: 'Sector Sur-Oriente', coords: [-71.48560560927929, -33.03777635652122], description: 'Edificio S.', tags: ['S'] },
+            { id: 'vdm-edificio-x', campus: 'vina-del-mar', code: 'X', name: 'Edificio X — Sede Viña del Mar', category: 'edificios', floorInfo: 'Extremo Sur', coords: [-71.48526376350215, -33.03954639324393], description: 'Edificio X.', tags: ['X'] },
+
+            // --- CONCEPCIÓN ---
+            { id: 'conc-porteria-1', campus: 'concepcion', code: 'P1', name: 'Portería 1 — Sede Concepción', category: 'accesos', floorInfo: 'Arteaga Alemparte 943', coords: [-73.0851793314216, -36.78373897796978], description: 'Acceso principal Portería 1.', tags: ['Concepción', 'P1'] },
+            { id: 'conc-porteria-2', campus: 'concepcion', code: 'P2', name: 'Portería 2 — Sede Concepción', category: 'accesos', floorInfo: 'Arteaga Alemparte', coords: [-73.08517373868399, -36.78478922889297], description: 'Acceso Portería 2.', tags: ['Concepción', 'P2'] },
+            { id: 'conc-porteria-3', campus: 'concepcion', code: 'P3', name: 'Portería 3 — Sede Concepción', category: 'accesos', floorInfo: 'Sector Nor-Oriente', coords: [-73.0832463052078, -36.78394877099774], description: 'Acceso Portería 3.', tags: ['Concepción', 'P3'] },
+            { id: 'conc-porteria-4', campus: 'concepcion', code: 'P4', name: 'Portería 4 — Sede Concepción', category: 'accesos', floorInfo: 'Arteaga Alemparte', coords: [-73.0852086968858, -36.786695097092455], description: 'Acceso Portería 4.', tags: ['Concepción', 'P4'] },
+            { id: 'conc-edificio-d', campus: 'concepcion', code: 'D', name: 'Edificio D — Sede Concepción', category: 'edificios', floorInfo: 'Sector Poniente', coords: [-73.08453009612074, -36.784772803434606], description: 'Edificio D.', tags: ['D'] },
+            { id: 'conc-edificio-b', campus: 'concepcion', code: 'B', name: 'Edificio B — Sede Concepción', category: 'edificios', floorInfo: 'Sector Sur-Poniente', coords: [-73.08452376615303, -36.785805905862844], description: 'Edificio B.', tags: ['B'] },
+            { id: 'conc-edificio-f', campus: 'concepcion', code: 'F', name: 'Edificio F — Sede Concepción', category: 'edificios', floorInfo: 'Sector Central-Poniente', coords: [-73.084462749196, -36.78523052331223], description: 'Edificio F.', tags: ['F'] },
+            { id: 'conc-edificio-i', campus: 'concepcion', code: 'I', name: 'Edificio I — Sede Concepción', category: 'edificios', floorInfo: 'Sector Central', coords: [-73.08416476398259, -36.785394963358925], description: 'Edificio I.', tags: ['I'] },
+            { id: 'conc-edificio-c', campus: 'concepcion', code: 'C', name: 'Edificio C — Sede Concepción', category: 'edificios', floorInfo: 'Sector Oriente', coords: [-73.08369724713839, -36.78505881940641], description: 'Edificio C.', tags: ['C'] },
+            { id: 'conc-edificio-e', campus: 'concepcion', code: 'E', name: 'Edificio E — Sede Concepción', category: 'edificios', floorInfo: 'Sector Oriente', coords: [-73.08322680834101, -36.78524268930373], description: 'Edificio E.', tags: ['E'] },
+            { id: 'conc-edificio-h', campus: 'concepcion', code: 'H', name: 'Edificio H — Sede Concepción', category: 'edificios', floorInfo: 'Sector Nor-Central', coords: [-73.08393234058288, -36.7846616584189], description: 'Edificio H.', tags: ['H'] },
+            { id: 'conc-plaza-civica', campus: 'concepcion', code: '🌿', name: 'Plaza Cívica — Sede Concepción', category: 'areas-verdes', floorInfo: 'Sector Central', coords: [-73.08414747783385, -36.784870172380074], description: 'Explanada y área verde central.', tags: ['Plaza Cívica'] },
+            { id: 'conc-cancha-futbol', campus: 'concepcion', code: '⚽', name: 'Cancha de Fútbol — Sede Concepción', category: 'deportes', floorInfo: 'Sector Sur-Oriente', coords: [-73.08348911470783, -36.78594044163343], description: 'Cancha de fútbol principal.', tags: ['Fútbol'] },
+            { id: 'conc-canchas-tenis', campus: 'concepcion', code: '🎾', name: 'Canchas de Tenis — Sede Concepción', category: 'deportes', floorInfo: 'Sector Sur-Oriente', coords: [-73.0837114893483, -36.78668703505799], description: 'Canchas de tenis DEFIDER.', tags: ['Tenis'] },
+            { id: 'conc-cancha-futbol-2', campus: 'concepcion', code: '⚽', name: 'Cancha de Fútbol 2 — Sede Concepción', category: 'deportes', floorInfo: 'Sector Sur-Poniente', coords: [-73.0848532381272, -36.78665467196191], description: 'Segunda cancha de fútbol.', tags: ['Fútbol'] },
+            { id: 'conc-cancha', campus: 'concepcion', code: '🏅', name: 'Cancha — Sede Concepción', category: 'deportes', floorInfo: 'Sector Sur', coords: [-73.08439241920476, -36.78691874469064], description: 'Cancha deportiva sur.', tags: ['Cancha'] },
+            { id: 'conc-multicancha', campus: 'concepcion', code: '🏀', name: 'Multicancha — Sede Concepción', category: 'deportes', floorInfo: 'Sector Nor-Oriente', coords: [-73.08357927046822, -36.784382254128424], description: 'Multicancha exterior.', tags: ['Multicancha'] },
+            { id: 'conc-gimnasio', campus: 'concepcion', code: '🏋️', name: 'Gimnasio — Sede Concepción', category: 'deportes', floorInfo: 'Sector Oriente', coords: [-73.08333018717785, -36.78524340463399], description: 'Gimnasio techado DEFIDER.', tags: ['Gimnasio'] },
+            { id: 'conc-biblioteca', campus: 'concepcion', code: '📚', name: 'Biblioteca — Sede Concepción', category: 'servicios', floorInfo: 'Sector Central-Oriente', coords: [-73.08375508179878, -36.78504346149094], description: 'Biblioteca con salas de estudio.', tags: ['Biblioteca'] },
+            { id: 'conc-casino', campus: 'concepcion', code: '🍽️', name: 'Casino — Sede Concepción', category: 'alimentacion', floorInfo: 'Sector Central', coords: [-73.0841692005963, -36.78534023797333], description: 'Comedor universitario principal.', tags: ['Casino'] }
+        ];
+
+        const CAMPUS_LANDMARKS = [
+            {
+                id: 'sj-metro-camino-agricola',
+                campus: 'san-joaquin',
+                type: 'metro-stgo',
+                name: 'Metro Camino Agrícola',
+                subtitle: 'Línea 5 • Metro de Santiago',
+                coords: [-70.61751328801317, -33.491762624073374],
+                description: 'Estación Camino Agrícola de la Línea 5 del Metro de Santiago frente a Portería 1.',
+                tags: ['Metro de Santiago', 'Línea 5', 'Camino Agrícola']
+            },
+            {
+                id: 'conc-efe-utfsm',
+                campus: 'concepcion',
+                type: 'efe-biotren',
+                name: 'Estación UTFSM — EFE Biotrén',
+                subtitle: 'Línea 2 • Biotrén EFE Sur',
+                coords: [-73.08550935280027, -36.783620667029155],
+                description: 'Estación UTFSM de la Línea 2 del Biotrén (EFE Sur) frente a Portería 1.',
+                tags: ['EFE Sur', 'Biotrén', 'Línea 2']
+            }
+        ];
+
+        const CASA_CENTRAL_LIMITS_GEOJSON = {
+            type: 'FeatureCollection',
+            features: [
+                {
+                    type: 'Feature',
+                    properties: { sector: 'Campus Principal Casa Central' },
+                    geometry: {
+                        type: 'Polygon',
+                        coordinates: [[
+                            [-71.59595, -33.03418], [-71.59412, -33.03358], [-71.59365, -33.03452],
+                            [-71.59306, -33.03440], [-71.59245, -33.03574], [-71.59546, -33.03674],
+                            [-71.59615, -33.03610], [-71.59668, -33.03582], [-71.59775, -33.03562],
+                            [-71.59792, -33.03532], [-71.59735, -33.03482], [-71.59665, -33.03445],
+                            [-71.59595, -33.03418]
+                        ]]
+                    }
+                },
+                {
+                    type: 'Feature',
+                    properties: { sector: 'Manzana Edificio P / P2 / Federación' },
+                    geometry: {
+                        type: 'Polygon',
+                        coordinates: [[
+                            [-71.59485, -33.03675], [-71.59398, -33.03646], [-71.59362, -33.03728],
+                            [-71.59449, -33.03757], [-71.59485, -33.03675]
+                        ]]
+                    }
+                },
+                {
+                    type: 'Feature',
+                    properties: { sector: 'Complejo Edificio Bari' },
+                    geometry: {
+                        type: 'Polygon',
+                        coordinates: [[
+                            [-71.59262, -33.03382], [-71.59175, -33.03365], [-71.59158, -33.03435],
+                            [-71.59245, -33.03448], [-71.59262, -33.03382]
+                        ]]
+                    }
+                },
+                {
+                    type: 'Feature',
+                    properties: { sector: 'Campus San Joaquín' },
+                    geometry: {
+                        type: 'Polygon',
+                        coordinates: [[
+                            [-70.61812, -33.48946], [-70.62072, -33.48996], [-70.62060, -33.49062],
+                            [-70.62004, -33.49073], [-70.61977, -33.49184], [-70.61904, -33.49185],
+                            [-70.61842, -33.49188], [-70.61768, -33.49172], [-70.61812, -33.48946]
+                        ]]
+                    }
+                },
+                {
+                    type: 'Feature',
+                    properties: { sector: 'Campus Vitacura' },
+                    geometry: {
+                        type: 'Polygon',
+                        coordinates: [[
+                            [-70.57662, -33.37664], [-70.57875, -33.37705], [-70.57880, -33.37722],
+                            [-70.57867, -33.37773], [-70.57828, -33.37774], [-70.57778, -33.37770],
+                            [-70.57766, -33.37774], [-70.57754, -33.37782], [-70.57728, -33.37882],
+                            [-70.57627, -33.37855], [-70.57662, -33.37664]
+                        ]]
+                    }
+                },
+                {
+                    type: 'Feature',
+                    properties: { sector: 'Sede Viña del Mar' },
+                    geometry: {
+                        type: 'Polygon',
+                        coordinates: [[
+                            [-71.48528, -33.03614], [-71.48586, -33.03582], [-71.48788, -33.03546],
+                            [-71.48882, -33.03568], [-71.48948, -33.03588], [-71.48963, -33.03628],
+                            [-71.48952, -33.03684], [-71.48902, -33.03712], [-71.48850, -33.03712],
+                            [-71.48798, -33.03726], [-71.48725, -33.03774], [-71.48701, -33.03802],
+                            [-71.48656, -33.03922], [-71.48602, -33.03990], [-71.48578, -33.04002],
+                            [-71.48548, -33.04002], [-71.48518, -33.03982], [-71.48504, -33.03956],
+                            [-71.48516, -33.03755], [-71.48528, -33.03614]
+                        ]]
+                    }
+                },
+                {
+                    type: 'Feature',
+                    properties: { sector: 'Sede Concepción' },
+                    geometry: {
+                        type: 'Polygon',
+                        coordinates: [[
+                            [-73.08532, -36.78348], [-73.08304, -36.78382], [-73.08295, -36.78548],
+                            [-73.08312, -36.78718], [-73.08535, -36.78696], [-73.08532, -36.78348]
+                        ]]
+                    }
+                }
+            ]
+        };
+
+        // ==========================================
+        // 1. STATE & MAP ENGINE HELPERS
+        // ==========================================
+        const INITIAL_VIEW = { center: [-71.5950, -33.0354], zoom: 16.5, pitch: 0, bearing: 0 };
+        const MAP_STYLES = [
+            {
+                version: 8,
+                sources: {
+                    esri: {
+                        type: 'raster',
+                        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'],
+                        tileSize: 256
+                    }
+                },
+                layers: [{ id: 'esri-layer', type: 'raster', source: 'esri' }]
+            },
+            {
+                version: 8,
+                sources: {
+                    'esri-gray': {
+                        type: 'raster',
+                        tiles: [
+                            'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+                            'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}'
+                        ],
+                        tileSize: 256
+                    }
+                },
+                layers: [{ id: 'esri-gray-layer', type: 'raster', source: 'esri-gray' }]
+            }
+        ];
+
+        let activeCampusId = 'valparaiso';
+        let enabledCategories = new Set(['accesos', 'edificios', 'areas-verdes']);
+        let focusedDirectoryCategory = null;
+        let searchQuery = '';
+        let selectedBuildingId = null;
+        let is3D = false;
+
+        let map = null;
+        let useLeafletFallback = false;
+        let leafletRouteLayer = null;
+        let styleFallbackIndex = 0;
+
+        const markersMap = new Map();
+        const landmarkMarkersMap = new Map();
+
+        let userMarker = null;
+        let userCoords = null;
+        let shouldCenterOnNextFix = false;
+        let isPickingSimulatedLocation = false;
+        let pendingRouteBuildingId = null;
+        let toastTimeout = null;
+
+        function isWebGLAvailable() {
+            try {
+                const canvas = document.createElement('canvas');
+                return !!(
+                    window.WebGLRenderingContext &&
+                    (canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl'))
+                );
+            } catch (_) {
+                return false;
+            }
+        }
+
+        function mapFlyTo(coords, zoom, opts = {}) {
+            if (!map) return;
+            if (useLeafletFallback) {
+                map.flyTo([coords[1], coords[0]], zoom, { duration: (opts.duration || 750) / 1000 });
+            } else {
+                map.flyTo({
+                    center: coords,
+                    zoom,
+                    pitch: opts.pitch ?? (is3D ? 52 : 0),
+                    bearing: opts.bearing ?? (is3D ? -15 : 0),
+                    duration: opts.duration || 750
+                });
+            }
+        }
+
+        function mapResize() {
+            if (!map) return;
+            if (useLeafletFallback) {
+                map.invalidateSize();
+            } else {
+                map.resize();
+            }
+        }
+
+        function showMapFallbackMessage(msg) {
+            const container = document.getElementById('map');
+            if (!container) return;
+            container.innerHTML = `<div class="w-full h-full flex items-center justify-center p-6 text-center bg-slate-100 text-slate-700 text-sm font-semibold">${msg}</div>`;
+        }
+
+        function setupMapLayers() {
+            if (!map || useLeafletFallback) return;
+            if (!map.getSource('campus-limits')) {
+                map.addSource('campus-limits', { type: 'geojson', data: CASA_CENTRAL_LIMITS_GEOJSON });
+            }
+            if (!map.getLayer('campus-limits-fill')) {
+                map.addLayer({
+                    id: 'campus-limits-fill',
+                    type: 'fill',
+                    source: 'campus-limits',
+                    paint: { 'fill-color': '#004B85', 'fill-opacity': 0.08 }
+                });
+            }
+            if (!map.getLayer('campus-limits-outline')) {
+                map.addLayer({
+                    id: 'campus-limits-outline',
+                    type: 'line',
+                    source: 'campus-limits',
+                    layout: { 'line-join': 'round', 'line-cap': 'round' },
+                    paint: { 'line-color': '#004B85', 'line-width': 2.2, 'line-opacity': 0.72, 'line-dasharray': [3, 2.5] }
+                });
+            }
+            if (!map.getSource('active-route')) {
+                map.addSource('active-route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+            }
+            if (!map.getLayer('active-route-casing')) {
+                map.addLayer({
+                    id: 'active-route-casing',
+                    type: 'line',
+                    source: 'active-route',
+                    layout: { 'line-join': 'round', 'line-cap': 'round' },
+                    paint: { 'line-color': '#ffffff', 'line-width': 7, 'line-opacity': 0.95 }
+                });
+            }
+            if (!map.getLayer('active-route-line')) {
+                map.addLayer({
+                    id: 'active-route-line',
+                    type: 'line',
+                    source: 'active-route',
+                    layout: { 'line-join': 'round', 'line-cap': 'round' },
+                    paint: { 'line-color': '#DC2626', 'line-width': 4.5, 'line-opacity': 0.95 }
+                });
+            }
+        }
+
+        function initLeafletMap() {
+            useLeafletFallback = true;
+            const engineBadge = document.getElementById('engineBadge');
+            if (engineBadge) engineBadge.textContent = 'Leaflet 2D';
+
+            const container = document.getElementById('map');
+            if (container) container.innerHTML = '';
+
+            map = L.map('map', {
+                center: [INITIAL_VIEW.center[1], INITIAL_VIEW.center[0]],
+                zoom: INITIAL_VIEW.zoom,
+                zoomControl: false,
+                attributionControl: false
+            });
+
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 19
+            }).addTo(map);
+
+            L.geoJSON(CASA_CENTRAL_LIMITS_GEOJSON, {
+                style: {
+                    color: '#004B85',
+                    weight: 2.2,
+                    opacity: 0.72,
+                    dashArray: '6, 5',
+                    fillColor: '#004B85',
+                    fillOpacity: 0.08
+                }
+            }).addTo(map);
+
+            map.on('click', (e) => {
+                if (!isPickingSimulatedLocation) return;
+                isPickingSimulatedLocation = false;
+                map.getContainer().style.cursor = '';
+                updateUserMarker([e.latlng.lng, e.latlng.lat]);
+                showLocationToast('📍 Ubicación marcada en el mapa.');
+                if (pendingRouteBuildingId) {
+                    const targetId = pendingRouteBuildingId;
+                    pendingRouteBuildingId = null;
+                    drawFootRouteToBuilding(targetId);
+                }
+            });
+
+            setTimeout(() => mapResize(), 250);
+            renderMarkers();
+            renderLandmarks();
+        }
+
+        function initMap() {
+            renderCampusTabs();
+            updateAppView();
+
+            if (map) return;
+
+            const webglOk = typeof maplibregl !== 'undefined'
+                && (!maplibregl.supported || maplibregl.supported())
+                && isWebGLAvailable();
+
+            if (!webglOk) {
+                if (typeof L !== 'undefined') {
+                    initLeafletMap();
+                } else {
+                    showMapFallbackMessage('WebGL está deshabilitado y no se pudo cargar el respaldo 2D.');
+                }
+                return;
+            }
+
+            try {
+                map = new maplibregl.Map({
+                    container: 'map',
+                    style: MAP_STYLES[0],
+                    center: INITIAL_VIEW.center,
+                    zoom: INITIAL_VIEW.zoom,
+                    pitch: INITIAL_VIEW.pitch,
+                    bearing: INITIAL_VIEW.bearing,
+                    attributionControl: false
+                });
+                const engineBadge = document.getElementById('engineBadge');
+                if (engineBadge) engineBadge.textContent = 'MapLibre GL';
+
+                map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+
+                map.on('style.load', () => {
+                    setupMapLayers();
+                    renderMarkers();
+                    renderLandmarks();
+                });
+
+                map.on('load', () => {
+                    map.resize();
+                    setupMapLayers();
+                    renderMarkers();
+                    renderLandmarks();
+                });
+
+                map.on('error', () => {
+                    if (map && !map.isStyleLoaded() && styleFallbackIndex < MAP_STYLES.length - 1) {
+                        styleFallbackIndex += 1;
+                        map.setStyle(MAP_STYLES[styleFallbackIndex]);
+                    }
+                });
+
+                map.on('click', (e) => {
+                    if (!isPickingSimulatedLocation) return;
+                    isPickingSimulatedLocation = false;
+                    map.getCanvas().style.cursor = '';
+                    updateUserMarker([e.lngLat.lng, e.lngLat.lat]);
+                    showLocationToast('📍 Ubicación marcada en el mapa.');
+                    if (pendingRouteBuildingId) {
+                        const targetId = pendingRouteBuildingId;
+                        pendingRouteBuildingId = null;
+                        drawFootRouteToBuilding(targetId);
+                    }
+                });
+
+                setTimeout(() => mapResize(), 250);
+                renderMarkers();
+                renderLandmarks();
+            } catch (err) {
+                if (typeof L !== 'undefined') {
+                    initLeafletMap();
+                } else {
+                    showMapFallbackMessage('No se pudo inicializar el mapa.');
+                }
+            }
+        }
+
+        // ==========================================
+        // 2. DATA & ROUTING HELPERS
+        // ==========================================
+        function getCategoryMeta(catId) {
+            return CATEGORIES.find(c => c.id === catId) || CATEGORIES[0];
+        }
+
+        function getActiveCampusBuildings() {
+            return CAMPUS_BUILDINGS.filter(b => (b.campus || 'valparaiso') === activeCampusId);
+        }
+
+        function getActiveCampusLandmarks() {
+            return CAMPUS_LANDMARKS.filter(l => l.campus === activeCampusId);
+        }
+
+        function getFilteredBuildings() {
+            const q = searchQuery.trim().toLowerCase();
+            return getActiveCampusBuildings().filter(b => {
+                if (!enabledCategories.has(b.category)) return false;
+                if (!q) return true;
+                return [b.name, b.code, b.floorInfo, b.description, ...(b.tags || [])].join(' ').toLowerCase().includes(q);
+            });
+        }
+
+        function getDirectoryBuildings() {
+            const q = searchQuery.trim().toLowerCase();
+            return getActiveCampusBuildings().filter(b => {
+                if (focusedDirectoryCategory && b.category !== focusedDirectoryCategory) return false;
+                if (!focusedDirectoryCategory && !enabledCategories.has(b.category)) return false;
+                if (!q) return true;
+                return [b.name, b.code, b.floorInfo, b.description, ...(b.tags || [])].join(' ').toLowerCase().includes(q);
+            });
+        }
+
+        function haversineMeters(c1, c2) {
+            const R = 6371000;
+            const toRad = d => (d * Math.PI) / 180;
+            const dLat = toRad(c2[1] - c1[1]);
+            const dLon = toRad(c2[0] - c1[0]);
+            const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(c1[1])) * Math.cos(toRad(c2[1])) * Math.sin(dLon / 2) ** 2;
+            return 2 * R * Math.asin(Math.sqrt(a));
+        }
+
+        function findCampusFootRoute(startCoord, endCoord) {
+            return { coords: [startCoord, endCoord], distanceMeters: haversineMeters(startCoord, endCoord) };
+        }
+
+        function showLocationToast(msg, showSimulateBtn = false, duration = 4500) {
+            const toast = document.getElementById('locationToast');
+            const textEl = document.getElementById('locationToastText');
+            const simBtn = document.getElementById('simulateLocationBtn');
+            textEl.textContent = msg;
+            simBtn.classList.toggle('hidden', !showSimulateBtn);
+            toast.classList.remove('hidden');
+            clearTimeout(toastTimeout);
+            if (duration > 0) {
+                toastTimeout = setTimeout(() => toast.classList.add('hidden'), duration);
+            }
+        }
+
+        function updateUserMarker(coords) {
+            userCoords = coords;
+            const indicator = document.getElementById('locationDotIndicator');
+            if (indicator) {
+                indicator.classList.remove('bg-slate-400', 'bg-red-500', 'bg-amber-500');
+                indicator.classList.add('bg-blue-500');
+            }
+            if (!map) return;
+            if (useLeafletFallback) {
+                const latLng = [coords[1], coords[0]];
+                if (!userMarker) {
+                    const icon = L.divIcon({
+                        className: 'usm-leaflet-user-icon',
+                        html: `<div class="relative flex items-center justify-center w-6 h-6"><span class="user-dot-ring absolute w-6 h-6 rounded-full bg-blue-500/40"></span><span class="relative w-3.5 h-3.5 rounded-full bg-blue-600 border-2 border-white shadow-md"></span></div>`,
+                        iconSize: [24, 24],
+                        iconAnchor: [12, 12]
+                    });
+                    userMarker = L.marker(latLng, { icon }).addTo(map);
+                } else {
+                    userMarker.setLatLng(latLng);
+                }
+                return;
+            }
+            if (!userMarker) {
+                const el = document.createElement('div');
+                el.className = 'relative flex items-center justify-center w-6 h-6';
+                el.innerHTML = `<span class="user-dot-ring absolute w-6 h-6 rounded-full bg-blue-500/40"></span><span class="relative w-3.5 h-3.5 rounded-full bg-blue-600 border-2 border-white shadow-md"></span>`;
+                userMarker = new maplibregl.Marker({ element: el }).setLngLat(coords).addTo(map);
+            } else {
+                userMarker.setLngLat(coords);
+            }
+        }
+
+        function startUserLocationTracking(centerOnFix = true) {
+            shouldCenterOnNextFix = centerOnFix;
+            if (!('geolocation' in navigator)) {
+                showLocationToast('Tu navegador no soporta GPS. Usa el botón para marcar tu punto.', true, 0);
+                return;
+            }
+            showLocationToast('Obteniendo ubicación GPS...', false, 3000);
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    const coords = [pos.coords.longitude, pos.coords.latitude];
+                    updateUserMarker(coords);
+                    if (shouldCenterOnNextFix && map) {
+                        mapFlyTo(coords, 17.5, { duration: 800 });
+                        shouldCenterOnNextFix = false;
+                    }
+                    showLocationToast('📍 Ubicación GPS actualizada.');
+                    if (pendingRouteBuildingId) {
+                        const targetId = pendingRouteBuildingId;
+                        pendingRouteBuildingId = null;
+                        drawFootRouteToBuilding(targetId);
+                    }
+                },
+                () => {
+                    const indicator = document.getElementById('locationDotIndicator');
+                    if (indicator) {
+                        indicator.classList.remove('bg-blue-500');
+                        indicator.classList.add('bg-amber-500');
+                    }
+                    showLocationToast('Permiso de ubicación bloqueado por el navegador. Marca tu punto en el mapa:', true, 0);
+                },
+                { enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 }
+            );
+        }
+
+        function drawFootRouteToBuilding(buildingId) {
+            const target = CAMPUS_BUILDINGS.find(b => b.id === buildingId)
+                || CAMPUS_LANDMARKS.find(l => l.id === buildingId);
+            if (!target) return;
+            if (!userCoords) {
+                pendingRouteBuildingId = buildingId;
+                startUserLocationTracking(false);
+                return;
+            }
+            const route = findCampusFootRoute(userCoords, target.coords);
+            const mins = Math.max(1, Math.round(route.distanceMeters / 75));
+            const meters = Math.round(route.distanceMeters);
+            document.getElementById('routeInfoText').textContent = `🚶 A pie: ~${meters} m (${mins} min) hacia ${target.name.split('—')[0].trim()}`;
+            document.getElementById('activeRouteBanner').classList.remove('hidden');
+
+            if (useLeafletFallback) {
+                if (leafletRouteLayer) map.removeLayer(leafletRouteLayer);
+                leafletRouteLayer = L.polyline(route.coords.map(c => [c[1], c[0]]), { color: '#DC2626', weight: 4.5, opacity: 0.95 }).addTo(map);
+                map.fitBounds(leafletRouteLayer.getBounds(), { padding: [80, 80], maxZoom: 18 });
+                return;
+            }
+            const src = map && map.getSource('active-route');
+            if (src) src.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: route.coords } });
+            if (map) {
+                const bounds = new maplibregl.LngLatBounds();
+                route.coords.forEach(c => bounds.extend(c));
+                map.fitBounds(bounds, { padding: { top: 150, bottom: 180, left: 60, right: 60 }, maxZoom: 18, duration: 700 });
+            }
+        }
+
+        function clearActiveRoute() {
+            if (useLeafletFallback) {
+                if (leafletRouteLayer && map) {
+                    map.removeLayer(leafletRouteLayer);
+                    leafletRouteLayer = null;
+                }
+            } else {
+                const src = map && map.getSource('active-route');
+                if (src) src.setData({ type: 'FeatureCollection', features: [] });
+            }
+            const banner = document.getElementById('activeRouteBanner');
+            if (banner) banner.classList.add('hidden');
+        }
+
+        // ==========================================
+        // 3. UI RENDERING
+        // ==========================================
+        function getLandmarkLogoSVG(type, inverted = false) {
+            if (type === 'efe-biotren') {
+                const bg = inverted ? '#ffffff' : '#F36F21';
+                const fg = inverted ? '#F36F21' : '#ffffff';
+                return `<svg viewBox="0 0 64 40" class="w-full h-full" aria-label="Logo EFE"><rect x="2" y="4" width="60" height="32" rx="8" fill="${bg}"/><text x="32" y="25" text-anchor="middle" fill="${fg}" font-family="'Plus Jakarta Sans', sans-serif" font-weight="800" font-size="16">EFE</text></svg>`;
+            }
+            const fill = inverted ? '#ffffff' : '#D9272E';
+            return `<svg viewBox="0 0 64 32" class="w-full h-full" aria-label="Logo Metro"><polygon points="12,4 22,16 12,28 2,16" fill="${fill}"/><polygon points="32,4 42,16 32,28 22,16" fill="${fill}"/><polygon points="52,4 62,16 52,28 42,16" fill="${fill}"/></svg>`;
+        }
+
+        function switchCampus(campusId) {
+            const campus = CAMPUSES.find(c => c.id === campusId);
+            if (!campus) return;
+            activeCampusId = campus.id;
+            focusedDirectoryCategory = null;
+            document.getElementById('campusTitle').textContent = campus.title;
+            document.getElementById('campusCityBadge').textContent = campus.city;
+            document.getElementById('campusSubtitle').textContent = campus.subtitle;
+            closeDetailCard();
+            clearActiveRoute();
+            renderCampusTabs();
+            updateAppView();
+            if (map) mapFlyTo(campus.center, campus.zoom, { duration: 900 });
+        }
+
+        function renderCampusTabs() {
+            const nav = document.getElementById('campusTabs');
+            const mobileList = document.getElementById('mobileCampusList');
+            const activeCampus = CAMPUSES.find(c => c.id === activeCampusId) || CAMPUSES[0];
+            const mobileLabel = document.getElementById('mobileCampusCurrentLabel');
+            if (mobileLabel) mobileLabel.textContent = activeCampus.tabLabel;
+
+            if (nav) {
+                nav.innerHTML = CAMPUSES.map(c => `
+                    <button data-campus-id="${c.id}" class="px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition active:scale-95 ${c.id === activeCampusId ? 'bg-[#004B85] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'}">
+                        ${c.tabLabel}
+                    </button>
+                `).join('');
+                nav.querySelectorAll('[data-campus-id]').forEach(btn => btn.addEventListener('click', () => switchCampus(btn.getAttribute('data-campus-id'))));
+            }
+            if (mobileList) {
+                mobileList.innerHTML = CAMPUSES.map(c => `
+                    <button data-mobile-campus-id="${c.id}" class="w-full text-left px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between transition ${c.id === activeCampusId ? 'bg-[#004B85] text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'}">
+                        <div><div class="font-extrabold">${c.tabLabel}</div><div class="text-[10px] font-medium ${c.id === activeCampusId ? 'text-blue-100' : 'text-slate-400'}">${c.city}</div></div>
+                        ${c.id === activeCampusId ? '<span class="text-xs font-extrabold">✓</span>' : ''}
+                    </button>
+                `).join('');
+                mobileList.querySelectorAll('[data-mobile-campus-id]').forEach(btn => btn.addEventListener('click', () => { setMobileCampusMenuOpen(false); switchCampus(btn.getAttribute('data-mobile-campus-id')); }));
+            }
+        }
+
+        function setMobileCampusMenuOpen(open) {
+            const d = document.getElementById('mobileCampusDropdown');
+            const c = document.getElementById('mobileCampusChevron');
+            if (!d) return;
+            if (open) setMobileFiltersMenuOpen(false);
+            d.classList.toggle('hidden', !open);
+            if (c) c.classList.toggle('rotate-180', open);
+        }
+
+        function setMobileFiltersMenuOpen(open) {
+            const d = document.getElementById('mobileFiltersDropdown');
+            const c = document.getElementById('mobileFiltersChevron');
+            const h = document.getElementById('mobileFiltersActionHint');
+            if (!d) return;
+            if (open) setMobileCampusMenuOpen(false);
+            d.classList.toggle('hidden', !open);
+            if (c) c.classList.toggle('rotate-180', open);
+            if (h) h.textContent = open ? 'Cerrar' : 'Desplegar';
+        }
+
+        function renderFilterPills() {
+            const bar = document.getElementById('filterBar');
+            const mobileGrid = document.getElementById('mobileFilterGrid');
+            const mobileBadge = document.getElementById('mobileActiveFiltersBadge');
+            const allEnabled = CATEGORIES.every(c => enabledCategories.has(c.id));
+            if (mobileBadge) mobileBadge.textContent = enabledCategories.size === CATEGORIES.length ? 'Todas activas' : `${enabledCategories.size} activa${enabledCategories.size === 1 ? '' : 's'}`;
+
+            const toggleAllHtml = `<button id="toggleAllCatBtn" class="shrink-0 bg-white/95 backdrop-blur-md hover:bg-slate-50 text-slate-800 font-bold text-xs min-h-[36px] px-3 py-1.5 rounded-2xl shadow-md border border-slate-200/80 transition active:scale-95">${allEnabled ? 'Ocultar todos' : 'Activar todos'}</button>`;
+            const pillsHtml = CATEGORIES.map(cat => {
+                const isOn = enabledCategories.has(cat.id);
+                const isFocused = focusedDirectoryCategory === cat.id;
+                return `
+                    <div class="shrink-0 bg-white/95 backdrop-blur-md rounded-2xl shadow-md border ${isFocused ? 'border-[#004B85] ring-2 ring-[#004B85]/20' : 'border-slate-200/80'} pl-3 pr-2 py-1.5 min-h-[36px] flex items-center gap-2 transition">
+                        <button data-focus-cat="${cat.id}" class="flex items-center gap-1.5 text-xs font-bold text-slate-800 hover:text-[#004B85] transition py-0.5"><span>${cat.icon}</span><span>${cat.label}</span></button>
+                        <button data-toggle-cat="${cat.id}" role="switch" aria-checked="${isOn}" class="w-9 h-5 rounded-full p-0.5 transition-colors flex items-center ${isOn ? '' : 'bg-slate-200'}" style="${isOn ? `background-color: ${cat.color};` : ''}"><span class="w-4 h-4 rounded-full bg-white shadow-xs transform transition-transform ${isOn ? 'translate-x-4' : 'translate-x-0'}"></span></button>
+                    </div>
+                `;
+            }).join('');
+            if (bar) bar.innerHTML = toggleAllHtml + pillsHtml;
+
+            if (mobileGrid) {
+                mobileGrid.innerHTML = `<div class="col-span-full flex items-center justify-between pb-1.5 mb-0.5 border-b border-slate-100"><span class="text-[11px] font-bold text-slate-500">Capas del mapa</span><button id="mobileToggleAllCatBtn" class="text-xs font-extrabold text-[#004B85] bg-blue-50 px-2.5 py-1 rounded-xl">${allEnabled ? 'Ocultar todos' : 'Activar todos'}</button></div>` +
+                    CATEGORIES.map(cat => {
+                        const isOn = enabledCategories.has(cat.id);
+                        return `<div class="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3 py-2 flex items-center justify-between gap-2"><button data-focus-cat="${cat.id}" class="flex items-center gap-2 text-xs font-bold text-slate-800 text-left flex-1 py-0.5"><span>${cat.icon}</span><span>${cat.label}</span></button><button data-toggle-cat="${cat.id}" role="switch" aria-checked="${isOn}" class="w-10 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${isOn ? '' : 'bg-slate-300'}" style="${isOn ? `background-color: ${cat.color};` : ''}"><span class="w-4 h-4 rounded-full bg-white shadow-xs transform transition-transform ${isOn ? 'translate-x-4' : 'translate-x-0'}"></span></button></div>`;
+                    }).join('');
+            }
+
+            const handleToggleAll = () => {
+                if (CATEGORIES.every(c => enabledCategories.has(c.id))) enabledCategories.clear();
+                else CATEGORIES.forEach(c => enabledCategories.add(c.id));
+                focusedDirectoryCategory = null;
+                updateAppView();
+            };
+            const dBtn = document.getElementById('toggleAllCatBtn');
+            const mBtn = document.getElementById('mobileToggleAllCatBtn');
+            if (dBtn) dBtn.addEventListener('click', handleToggleAll);
+            if (mBtn) mBtn.addEventListener('click', handleToggleAll);
+
+            document.querySelectorAll('[data-toggle-cat]').forEach(btn => btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const catId = btn.getAttribute('data-toggle-cat');
+                if (enabledCategories.has(catId)) {
+                    enabledCategories.delete(catId);
+                    if (focusedDirectoryCategory === catId) focusedDirectoryCategory = null;
+                } else enabledCategories.add(catId);
+                updateAppView();
+            }));
+            document.querySelectorAll('[data-focus-cat]').forEach(btn => btn.addEventListener('click', () => {
+                const catId = btn.getAttribute('data-focus-cat');
+                if (!enabledCategories.has(catId)) enabledCategories.add(catId);
+                focusedDirectoryCategory = focusedDirectoryCategory === catId ? null : catId;
+                updateAppView();
+            }));
+        }
+
+        function renderLandmarks() {
+            if (!map) return;
+            const activeLandmarks = getActiveCampusLandmarks();
+            const activeIds = new Set(activeLandmarks.map(l => l.id));
+            for (const [id, marker] of landmarkMarkersMap.entries()) {
+                if (!activeIds.has(id)) { marker.remove(); landmarkMarkersMap.delete(id); }
+            }
+            activeLandmarks.forEach(landmark => {
+                let marker = landmarkMarkersMap.get(landmark.id);
+                const brandColor = landmark.type === 'efe-biotren' ? '#F36F21' : '#D9272E';
+                const innerHtml = `<div class="marker-pin" style="background-color:#fff;border:2px solid ${brandColor};padding:3px;">${getLandmarkLogoSVG(landmark.type, false)}</div><div class="marker-label" style="background-color:${brandColor};max-width:155px;">${landmark.name}</div>`;
+                if (useLeafletFallback) {
+                    if (!marker) {
+                        const icon = L.divIcon({ className: 'usm-leaflet-div-icon', html: `<div class="usm-marker${landmark.id === selectedBuildingId ? ' active' : ''}">${innerHtml}</div>`, iconSize: [140, 62], iconAnchor: [70, 56] });
+                        marker = L.marker([landmark.coords[1], landmark.coords[0]], { icon }).addTo(map);
+                        marker.on('click', () => selectLandmark(landmark.id, true));
+                        landmarkMarkersMap.set(landmark.id, marker);
+                    } else marker.setLatLng([landmark.coords[1], landmark.coords[0]]);
+                    return;
+                }
+                if (!marker) {
+                    const el = document.createElement('div');
+                    el.className = 'usm-marker';
+                    el.innerHTML = innerHtml;
+                    el.addEventListener('click', (e) => { e.stopPropagation(); selectLandmark(landmark.id, true); });
+                    marker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(landmark.coords).addTo(map);
+                    landmarkMarkersMap.set(landmark.id, marker);
+                } else marker.setLngLat(landmark.coords);
+                marker.getElement().classList.toggle('active', landmark.id === selectedBuildingId);
+            });
+        }
+
+        function renderMarkers() {
+            if (!map) return;
+            const visibleBuildings = getFilteredBuildings();
+            const visibleIds = new Set(visibleBuildings.map(b => b.id));
+            for (const [id, marker] of markersMap.entries()) {
+                if (!visibleIds.has(id)) { marker.remove(); markersMap.delete(id); }
+            }
+            visibleBuildings.forEach(building => {
+                const cat = getCategoryMeta(building.category);
+                let marker = markersMap.get(building.id);
+                const isBuildingOnly = building.category === 'edificios' && !building.alwaysShowLabel;
+                const shortName = String(building.name || building.code || '').split('—')[0].trim();
+                const innerHtml = `<div class="marker-pin" style="background-color:${cat.color};"><span class="marker-pin-inner">${building.code}</span></div><div class="marker-label" style="background-color:${cat.color};">${shortName}</div>`;
+
+                if (useLeafletFallback) {
+                    if (!marker) {
+                        const icon = L.divIcon({ className: 'usm-leaflet-div-icon', html: `<div class="usm-marker${isBuildingOnly ? ' building-pin-only' : ''}${building.id === selectedBuildingId ? ' active' : ''}">${innerHtml}</div>`, iconSize: [120, 62], iconAnchor: [60, 56] });
+                        marker = L.marker([building.coords[1], building.coords[0]], { icon }).addTo(map);
+                        marker.on('click', () => selectBuilding(building.id, true));
+                        markersMap.set(building.id, marker);
+                    } else marker.setLatLng([building.coords[1], building.coords[0]]);
+                    return;
+                }
+                if (!marker) {
+                    const el = document.createElement('div');
+                    el.className = `usm-marker${isBuildingOnly ? ' building-pin-only' : ''}`;
+                    el.innerHTML = innerHtml;
+                    el.addEventListener('click', (e) => { e.stopPropagation(); selectBuilding(building.id, true); });
+                    marker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(building.coords).addTo(map);
+                    markersMap.set(building.id, marker);
+                } else marker.setLngLat(building.coords);
+                const el = marker.getElement();
+                el.classList.toggle('building-pin-only', isBuildingOnly);
+                el.classList.toggle('active', building.id === selectedBuildingId);
+            });
+        }
+
+        function renderDirectoryLists() {
+            const items = getDirectoryBuildings();
+            const sidebarList = document.getElementById('sidebarList');
+            const mobileList = document.getElementById('mobileDrawerList');
+            const countBadge = document.getElementById('countBadge');
+            const mobileCountBadge = document.getElementById('mobileCountBadge');
+            const buildingCountText = document.getElementById('buildingCountText');
+            if (countBadge) countBadge.textContent = items.length;
+            if (mobileCountBadge) mobileCountBadge.textContent = items.length;
+            if (buildingCountText) {
+                buildingCountText.textContent = focusedDirectoryCategory
+                    ? `Filtrado por: ${getCategoryMeta(focusedDirectoryCategory).label}`
+                    : searchQuery.trim() ? `Resultados para "${searchQuery.trim()}"` : 'Mostrando capas activas';
+            }
+            const html = items.length ? items.map(b => {
+                const cat = getCategoryMeta(b.category);
+                return `<button data-select-id="${b.id}" class="w-full text-left p-2.5 rounded-2xl transition flex items-start gap-3 border ${b.id === selectedBuildingId ? 'bg-blue-50/90 border-[#004B85]/40' : 'bg-white hover:bg-slate-50 border-transparent'}"><div class="w-9 h-9 rounded-xl flex items-center justify-center text-white font-display font-extrabold text-xs shrink-0 mt-0.5" style="background-color:${cat.color};">${b.code}</div><div class="min-w-0 flex-1"><span class="text-[10px] font-bold uppercase tracking-wider" style="color:${cat.color};">${cat.label}</span><p class="text-xs font-bold text-slate-900 truncate mt-0.5">${b.name}</p><p class="text-[11px] text-slate-500 truncate mt-0.5">${b.floorInfo}</p></div></button>`;
+            }).join('') : `<div class="text-center py-10 px-4"><p class="text-2xl mb-2">🔍</p><p class="text-xs font-bold text-slate-700">No se encontraron lugares</p></div>`;
+            if (sidebarList) sidebarList.innerHTML = html;
+            if (mobileList) mobileList.innerHTML = html;
+            document.querySelectorAll('[data-select-id]').forEach(btn => btn.addEventListener('click', () => {
+                selectBuilding(btn.getAttribute('data-select-id'), true);
+                document.getElementById('mobileDrawer').classList.add('hidden');
+            }));
+        }
+
+        function selectBuilding(buildingId, flyTo = false) {
+            const b = CAMPUS_BUILDINGS.find(x => x.id === buildingId);
+            if (!b) return;
+            if (!enabledCategories.has(b.category)) enabledCategories.add(b.category);
+            selectedBuildingId = b.id;
+            updateAppView();
+            const cat = getCategoryMeta(b.category);
+            const badge = document.getElementById('detailBadge');
+            badge.textContent = b.code;
+            badge.style.backgroundColor = cat.color;
+            const catPill = document.getElementById('detailCategory');
+            catPill.textContent = `${cat.icon} ${cat.label} • ${b.floorInfo}`;
+            catPill.style.backgroundColor = `${cat.color}18`;
+            catPill.style.color = cat.color;
+            document.getElementById('detailTitle').textContent = b.name;
+            document.getElementById('detailDesc').textContent = b.description;
+            document.getElementById('detailTags').innerHTML = (b.tags || []).map(t => `<span class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">${t}</span>`).join('');
+            document.getElementById('googleMapsLink').href = `https://www.google.com/maps/search/?api=1&query=${b.coords[1]},${b.coords[0]}`;
+            const card = document.getElementById('detailCard');
+            card.classList.remove('translate-y-[130%]', 'opacity-0', 'pointer-events-none');
+            card.classList.add('translate-y-0', 'opacity-100', 'pointer-events-auto');
+            if (flyTo && map) mapFlyTo(b.coords, Math.max(map.getZoom(), 17.5), { duration: 750 });
+        }
+
+        function selectLandmark(landmarkId, flyTo = false) {
+            const l = CAMPUS_LANDMARKS.find(x => x.id === landmarkId);
+            if (!l) return;
+            selectedBuildingId = l.id;
+            updateAppView();
+            const brandColor = l.type === 'efe-biotren' ? '#F36F21' : '#D9272E';
+            const badge = document.getElementById('detailBadge');
+            badge.innerHTML = `<div class="w-8 h-8 flex items-center justify-center">${getLandmarkLogoSVG(l.type, true)}</div>`;
+            badge.style.backgroundColor = brandColor;
+            const catPill = document.getElementById('detailCategory');
+            catPill.textContent = `🚆 Transporte • ${l.subtitle}`;
+            catPill.style.backgroundColor = `${brandColor}18`;
+            catPill.style.color = brandColor;
+            document.getElementById('detailTitle').textContent = l.name;
+            document.getElementById('detailDesc').textContent = l.description;
+            document.getElementById('detailTags').innerHTML = (l.tags || []).map(t => `<span class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">${t}</span>`).join('');
+            document.getElementById('googleMapsLink').href = `https://www.google.com/maps/search/?api=1&query=${l.coords[1]},${l.coords[0]}`;
+            const card = document.getElementById('detailCard');
+            card.classList.remove('translate-y-[130%]', 'opacity-0', 'pointer-events-none');
+            card.classList.add('translate-y-0', 'opacity-100', 'pointer-events-auto');
+            if (flyTo && map) mapFlyTo(l.coords, Math.max(map.getZoom(), 17.5), { duration: 750 });
+        }
+
+        function closeDetailCard() {
+            selectedBuildingId = null;
+            const card = document.getElementById('detailCard');
+            if (card) {
+                card.classList.add('translate-y-[130%]', 'opacity-0', 'pointer-events-none');
+                card.classList.remove('translate-y-0', 'opacity-100', 'pointer-events-auto');
+            }
+            renderMarkers();
+            renderLandmarks();
+            renderDirectoryLists();
+        }
+
+        function updateAppView() {
+            renderFilterPills();
+            renderMarkers();
+            renderLandmarks();
+            renderDirectoryLists();
+        }
+
+        // ==========================================
+        // 4. EVENT LISTENERS & INIT
+        // ==========================================
+        document.getElementById('mobileCampusToggleBtn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            setMobileCampusMenuOpen(document.getElementById('mobileCampusDropdown').classList.contains('hidden'));
+        });
+        document.getElementById('mobileFiltersToggleBtn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            setMobileFiltersMenuOpen(document.getElementById('mobileFiltersDropdown').classList.contains('hidden'));
+        });
+        document.addEventListener('click', (e) => {
+            if (!document.getElementById('mobileCampusMenuContainer').contains(e.target)) setMobileCampusMenuOpen(false);
+            if (!document.getElementById('mobileFiltersMenuContainer').contains(e.target)) setMobileFiltersMenuOpen(false);
+        });
+
+        const searchInput = document.getElementById('searchInput');
+        const clearSearchBtn = document.getElementById('clearSearch');
+        searchInput.addEventListener('input', (e) => {
+            searchQuery = e.target.value;
+            clearSearchBtn.classList.toggle('hidden', !searchQuery.trim());
+            updateAppView();
+        });
+        clearSearchBtn.addEventListener('click', () => {
+            searchQuery = '';
+            searchInput.value = '';
+            clearSearchBtn.classList.add('hidden');
+            updateAppView();
+        });
+
+        document.getElementById('toggle3DBtn').addEventListener('click', () => {
+            is3D = !is3D;
+            document.getElementById('pitchLabel').textContent = is3D ? '3D' : '2D';
+            if (map && !useLeafletFallback) map.easeTo({ pitch: is3D ? 52 : 0, bearing: is3D ? -15 : 0, duration: 600 });
+        });
+
+        document.getElementById('myLocationBtn').addEventListener('click', () => startUserLocationTracking(true));
+        document.getElementById('simulateLocationBtn').addEventListener('click', () => {
+            isPickingSimulatedLocation = true;
+            if (map) (useLeafletFallback ? map.getContainer() : map.getCanvas()).style.cursor = 'crosshair';
+            showLocationToast('Toca cualquier punto del mapa para fijar tu ubicación.', false, 5000);
+        });
+        document.getElementById('resetViewBtn').addEventListener('click', () => {
+            const campus = CAMPUSES.find(c => c.id === activeCampusId) || CAMPUSES[0];
+            closeDetailCard();
+            if (map) mapFlyTo(campus.center, campus.zoom, { duration: 750 });
+        });
+        document.getElementById('closeDetailBtn').addEventListener('click', closeDetailCard);
+        document.getElementById('flyToBuildingBtn').addEventListener('click', () => {
+            if (!selectedBuildingId || !map) return;
+            const item = CAMPUS_BUILDINGS.find(b => b.id === selectedBuildingId) || CAMPUS_LANDMARKS.find(l => l.id === selectedBuildingId);
+            if (item) mapFlyTo(item.coords, 18.2, { duration: 700, pitch: is3D ? 58 : 0 });
+        });
+        document.getElementById('routeBuildingBtn').addEventListener('click', () => {
+            if (selectedBuildingId) drawFootRouteToBuilding(selectedBuildingId);
+        });
+        document.getElementById('clearRouteBtn').addEventListener('click', clearActiveRoute);
+        document.getElementById('mobileListToggle').addEventListener('click', () => document.getElementById('mobileDrawer').classList.remove('hidden'));
+        document.getElementById('closeMobileDrawer').addEventListener('click', () => document.getElementById('mobileDrawer').classList.add('hidden'));
+        document.getElementById('mobileDrawer').addEventListener('click', (e) => { if (e.target.id === 'mobileDrawer') e.target.classList.add('hidden'); });
+
+        document.getElementById('transportBtn').addEventListener('click', () => {
+            const campus = CAMPUSES.find(c => c.id === activeCampusId) || CAMPUSES[0];
+            document.getElementById('transportModalTitle').textContent = `Accesos y Transporte — ${campus.tabLabel}`;
+            document.getElementById('transportModalSubtitle').textContent = `${campus.title} • ${campus.city}`;
+            document.getElementById('transportModalBody').innerHTML = `
+                <div class="p-3 rounded-2xl bg-blue-50/70 border border-blue-100"><p class="font-bold text-[#004B85] text-sm">🚪 Accesos y Porterías</p><ul class="mt-1.5 space-y-1 list-disc list-inside">${campus.transport.accesos.map(i => `<li>${i}</li>`).join('')}</ul></div>
+                <div class="p-3 rounded-2xl bg-amber-50/70 border border-amber-100"><p class="font-bold text-amber-900 text-sm">🚆 Transporte Público Cercano</p><ul class="mt-1.5 space-y-1 list-disc list-inside">${campus.transport.transporte.map(i => `<li>${i}</li>`).join('')}</ul></div>
+            `;
+            const modal = document.getElementById('transportModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        });
+        const closeTransport = () => {
+            const modal = document.getElementById('transportModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        };
+        document.getElementById('closeTransportModal').addEventListener('click', closeTransport);
+        document.getElementById('okTransportBtn').addEventListener('click', closeTransport);
+        document.getElementById('transportModal').addEventListener('click', (e) => { if (e.target.id === 'transportModal') closeTransport(); });
+
+        window.addEventListener('resize', () => mapResize());
+        window.addEventListener('orientationchange', () => setTimeout(() => mapResize(), 200));
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initMap);
+        } else {
+            initMap();
+        }
+    </script>
+</body>
+</html>
