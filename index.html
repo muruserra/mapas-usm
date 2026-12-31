@@ -10,6 +10,9 @@
     <!-- MapLibre GL JS CSS & JS -->
     <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
     <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+    <!-- Leaflet CSS & JS (Automatic fallback for Google Sites / sandboxed iframes) -->
+    <link href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     
     <!-- Google Fonts: Plus Jakarta Sans & Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -50,6 +53,8 @@
             height: calc(100% - 40px);
             background-color: #E6F0FA;
             touch-action: pan-x pan-y;
+            z-index: 0;
+            isolation: isolate;
         }
 
         /* Custom MapLibre Marker Styling */
@@ -209,6 +214,39 @@
             .safe-detail-card {
                 bottom: calc(20px + 3rem);
             }
+        }
+
+        /* Leaflet Fallback Styling (Google Sites / Sandboxed iframes) */
+        .leaflet-container {
+            background: #E6F0FA !important;
+            font-family: 'Inter', sans-serif !important;
+        }
+        .leaflet-tile-pane {
+            filter: grayscale(100%) brightness(1.03) contrast(1.06) sepia(100%) hue-rotate(176deg) saturate(1.75);
+        }
+        .leaflet-usm-div-icon {
+            background: transparent !important;
+            border: none !important;
+        }
+        .leaflet-bottom.leaflet-right {
+            bottom: calc(94px + env(safe-area-inset-bottom, 0px)) !important;
+            right: 10px !important;
+        }
+        @media (min-width: 768px) {
+            .leaflet-bottom.leaflet-right {
+                bottom: 44px !important;
+                right: 20px !important;
+            }
+        }
+        .leaflet-control-zoom {
+            border-radius: 14px !important;
+            overflow: hidden;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.12) !important;
+            border: 1px solid rgba(0,0,0,0.06) !important;
+        }
+        .leaflet-control-zoom a {
+            color: #002E5D !important;
+            font-weight: 700 !important;
         }
 
         /* Pulse animation for user location */
@@ -452,7 +490,7 @@
 
         <div class="hidden lg:flex pointer-events-auto bg-white/90 backdrop-blur-md text-[11px] text-slate-500 font-medium px-3 py-2 rounded-2xl shadow-md border border-slate-200/70 items-center gap-1.5">
             <span>Motor:</span>
-            <a href="https://maplibre.org/" target="_blank" rel="noopener noreferrer" class="font-bold text-[#004B85] hover:underline">MapLibre GL</a>
+            <a id="mapEngineLink" href="https://maplibre.org/" target="_blank" rel="noopener noreferrer" class="font-bold text-[#004B85] hover:underline">MapLibre GL</a>
             <span>•</span>
             <span id="footerCampusLabel">UTFSM Valparaíso</span>
         </div>
@@ -997,6 +1035,9 @@
         let pendingRouteBuildingId = null;
 
         let map = null;
+        let leafletMap = null;
+        let mapEngine = 'maplibre'; // 'maplibre' | 'leaflet'
+        let leafletRouteGroup = null;
         let styleFallbackIndex = 0;
 
         const MAP_STYLES = [
@@ -1247,18 +1288,163 @@
             }
         }
 
+        function toLeafletZoom(maplibreZoom) {
+            return Math.min(19.5, maplibreZoom + 1);
+        }
+
+        function flyToLocation(center, zoom, durationMs = 750) {
+            if (mapEngine === 'leaflet' && leafletMap) {
+                const targetLatLng = [center[1], center[0]];
+                const targetZoom = toLeafletZoom(zoom);
+                const cur = leafletMap.getCenter();
+                const distMeters = haversineMeters([cur.lng, cur.lat], center);
+                if (distMeters > 3000) {
+                    leafletMap.setView(targetLatLng, targetZoom, { animate: false });
+                } else {
+                    leafletMap.flyTo(targetLatLng, targetZoom, { duration: Math.max(0.25, durationMs / 1000) });
+                }
+                return;
+            }
+            if (map) {
+                map.flyTo({
+                    center,
+                    zoom,
+                    pitch: is3D ? 55 : 0,
+                    bearing: is3D ? -15 : 0,
+                    duration: durationMs
+                });
+            }
+        }
+
+        function getCurrentZoom() {
+            if (mapEngine === 'leaflet' && leafletMap) return leafletMap.getZoom() - 1;
+            if (map) return map.getZoom();
+            return INITIAL_VIEW.zoom;
+        }
+
+        function setMapCursor(cursor) {
+            if (mapEngine === 'leaflet' && leafletMap) {
+                leafletMap.getContainer().style.cursor = cursor;
+                return;
+            }
+            if (map) map.getCanvas().style.cursor = cursor;
+        }
+
+        function resizeActiveMap() {
+            if (mapEngine === 'leaflet' && leafletMap) {
+                leafletMap.invalidateSize();
+                return;
+            }
+            if (map) map.resize();
+        }
+
+        function initLeafletMap() {
+            if (leafletMap) return;
+            if (typeof L === 'undefined') {
+                showMapFallbackMessage('No se pudieron cargar las librerías de mapa (MapLibre / Leaflet). Revisa tu conexión a internet.');
+                return;
+            }
+
+            // Clean up any partial MapLibre state
+            if (map) {
+                try { map.remove(); } catch (_) {}
+                map = null;
+            }
+            const container = document.getElementById('map');
+            if (container) container.innerHTML = '';
+
+            mapEngine = 'leaflet';
+
+            // Hide 2D/3D toggle in 2D compatibility mode
+            const toggle3DBtn = document.getElementById('toggle3DBtn');
+            if (toggle3DBtn) toggle3DBtn.classList.add('hidden');
+
+            const engineLink = document.getElementById('mapEngineLink');
+            if (engineLink) {
+                engineLink.textContent = 'Leaflet';
+                engineLink.href = 'https://leafletjs.com/';
+            }
+
+            const campus = getActiveCampus();
+            leafletMap = L.map('map', {
+                center: [campus.center[1], campus.center[0]],
+                zoom: toLeafletZoom(campus.zoom),
+                zoomSnap: 0.5,
+                zoomControl: false,
+                attributionControl: false
+            });
+
+            L.control.zoom({ position: 'bottomright' }).addTo(leafletMap);
+
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxNativeZoom: 19,
+                maxZoom: 20,
+                attribution: '© OpenStreetMap'
+            }).addTo(leafletMap);
+
+            L.geoJSON(CASA_CENTRAL_LIMITS_GEOJSON, {
+                style: {
+                    color: '#004B85',
+                    weight: 2.2,
+                    opacity: 0.72,
+                    dashArray: '6, 5',
+                    fillColor: '#00559B',
+                    fillOpacity: 0.13
+                },
+                interactive: false
+            }).addTo(leafletMap);
+
+            leafletRouteGroup = L.layerGroup().addTo(leafletMap);
+
+            leafletMap.on('click', (e) => {
+                if (!isPickingSimulatedLocation) return;
+                isPickingSimulatedLocation = false;
+                setMapCursor('');
+                const coords = [e.latlng.lng, e.latlng.lat];
+                updateUserMarker(coords);
+                showLocationToast('📍 Ubicación marcada en el mapa.');
+                if (pendingRouteBuildingId) {
+                    const targetId = pendingRouteBuildingId;
+                    pendingRouteBuildingId = null;
+                    drawFootRouteToBuilding(targetId);
+                }
+            });
+
+            renderMarkers();
+            renderLandmarks();
+            if (userCoords) updateUserMarker(userCoords);
+            setTimeout(() => { if (leafletMap) leafletMap.invalidateSize(); }, 250);
+        }
+
+        function canUseMapLibreInEnvironment() {
+            if (typeof maplibregl === 'undefined') return false;
+            if (maplibregl.supported && !maplibregl.supported()) return false;
+            if (typeof Worker === 'undefined' || typeof URL === 'undefined' || typeof Blob === 'undefined') return false;
+            try {
+                const testUrl = URL.createObjectURL(new Blob([''], { type: 'application/javascript' }));
+                const testWorker = new Worker(testUrl);
+                testWorker.terminate();
+                URL.revokeObjectURL(testUrl);
+                return true;
+            } catch (_) {
+                return false;
+            }
+        }
+
         function initMap() {
             renderCampusTabs();
             updateCampusHeader();
             updateAppView();
 
-            if (map) return;
-            if (typeof maplibregl === 'undefined') {
-                showMapFallbackMessage('No se pudo cargar la librería MapLibre GL. Revisa tu conexión a internet o si el sitio bloquea scripts externos.');
-                return;
-            }
-            if (maplibregl.supported && !maplibregl.supported()) {
-                showMapFallbackMessage('WebGL está deshabilitado o bloqueado en este navegador / vista previa. Abre el archivo en una pestaña nueva para ver el mapa.');
+            if (map || leafletMap) return;
+
+            let forceLeaflet = false;
+            try {
+                forceLeaflet = new URLSearchParams(window.location.search).get('engine') === 'leaflet';
+            } catch (_) {}
+
+            if (forceLeaflet || !canUseMapLibreInEnvironment()) {
+                initLeafletMap();
                 return;
             }
 
@@ -1288,7 +1474,12 @@
                     renderLandmarks();
                 });
 
-                map.on('error', () => {
+                map.on('error', (ev) => {
+                    const errMsg = String((ev && ev.error && ev.error.message) || '');
+                    if (/worker|security|webgl|csp|blocked/i.test(errMsg)) {
+                        initLeafletMap();
+                        return;
+                    }
                     if (map && !map.isStyleLoaded() && styleFallbackIndex < MAP_STYLES.length - 1) {
                         styleFallbackIndex += 1;
                         map.setStyle(MAP_STYLES[styleFallbackIndex]);
@@ -1298,7 +1489,7 @@
                 map.on('click', (e) => {
                     if (!isPickingSimulatedLocation) return;
                     isPickingSimulatedLocation = false;
-                    map.getCanvas().style.cursor = '';
+                    setMapCursor('');
                     const coords = [e.lngLat.lng, e.lngLat.lat];
                     updateUserMarker(coords);
                     showLocationToast('📍 Ubicación marcada en el mapa.');
@@ -1313,8 +1504,8 @@
                 renderMarkers();
                 renderLandmarks();
             } catch (err) {
-                console.error('Error initializing map:', err);
-                showMapFallbackMessage('Error al inicializar el motor de mapas (WebGL). Intenta abrir el archivo directamente en tu navegador.');
+                console.warn('MapLibre unavailable (e.g. sandboxed iframe), switching to Leaflet:', err);
+                initLeafletMap();
             }
         }
 
@@ -1344,6 +1535,28 @@
                 indicator.classList.remove('bg-slate-400', 'bg-red-500', 'bg-amber-500');
                 indicator.classList.add('bg-blue-500');
             }
+
+            if (mapEngine === 'leaflet' && leafletMap) {
+                const latLng = [coords[1], coords[0]];
+                if (!userMarker) {
+                    const icon = L.divIcon({
+                        className: 'leaflet-usm-div-icon',
+                        html: `
+                            <div class="relative flex items-center justify-center w-6 h-6">
+                                <span class="user-dot-ring absolute w-6 h-6 rounded-full bg-blue-500/40"></span>
+                                <span class="relative w-3.5 h-3.5 rounded-full bg-blue-600 border-2 border-white shadow-md"></span>
+                            </div>
+                        `,
+                        iconSize: [24, 24],
+                        iconAnchor: [12, 12]
+                    });
+                    userMarker = L.marker(latLng, { icon, interactive: false }).addTo(leafletMap);
+                } else {
+                    userMarker.setLatLng(latLng);
+                }
+                return;
+            }
+
             if (!map) return;
 
             if (!userMarker) {
@@ -1372,8 +1585,8 @@
                 (pos) => {
                     const coords = [pos.coords.longitude, pos.coords.latitude];
                     updateUserMarker(coords);
-                    if (shouldCenterOnNextFix && map) {
-                        map.flyTo({ center: coords, zoom: 17.5, duration: 800 });
+                    if (shouldCenterOnNextFix) {
+                        flyToLocation(coords, 17.5, 800);
                         shouldCenterOnNextFix = false;
                     }
                     showLocationToast('📍 Ubicación GPS actualizada.');
@@ -1541,7 +1754,17 @@
             const { coords, distanceMeters } = findCampusFootRoute(userCoords, target.coords);
             const walkMins = Math.max(1, Math.round(distanceMeters / 75));
 
-            if (map) {
+            if (mapEngine === 'leaflet' && leafletMap && leafletRouteGroup) {
+                leafletRouteGroup.clearLayers();
+                const latLngs = coords.map(c => [c[1], c[0]]);
+                L.polyline(latLngs, { color: '#ffffff', weight: 7.5, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }).addTo(leafletRouteGroup);
+                L.polyline(latLngs, { color: '#DC2626', weight: 4.5, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }).addTo(leafletRouteGroup);
+                leafletMap.fitBounds(L.latLngBounds(latLngs), {
+                    paddingTopLeft: [window.innerWidth >= 768 ? 360 : 40, 140],
+                    paddingBottomRight: [40, 200],
+                    maxZoom: 18
+                });
+            } else if (map) {
                 setupMapLayers();
                 const src = map.getSource('active-route');
                 if (src) {
@@ -1581,6 +1804,9 @@
 
         function clearActiveRoute() {
             pendingRouteBuildingId = null;
+            if (leafletRouteGroup) {
+                leafletRouteGroup.clearLayers();
+            }
             if (map && map.getSource('active-route')) {
                 map.getSource('active-route').setData({ type: 'FeatureCollection', features: [] });
             }
@@ -1683,15 +1909,7 @@
             renderLandmarks();
 
             const campus = getActiveCampus();
-            if (map) {
-                map.flyTo({
-                    center: campus.center,
-                    zoom: campus.zoom,
-                    pitch: is3D ? 55 : 0,
-                    bearing: is3D ? -15 : 0,
-                    duration: 900
-                });
-            }
+            flyToLocation(campus.center, campus.zoom, 900);
         }
 
         // ==========================================
@@ -1820,71 +2038,128 @@
         }
 
         function renderMarkers() {
-            markersMap.forEach(marker => marker.remove());
+            markersMap.forEach(entry => entry.remove());
             markersMap.clear();
-            if (!map) return;
+            if (!map && !leafletMap) return;
 
             const filtered = getFilteredBuildings();
             filtered.forEach(b => {
                 const cat = getCategoryMeta(b.category);
-                const el = document.createElement('div');
                 const isPinOnly = b.category === 'edificios' && !b.alwaysShowLabel;
-                el.className = `usm-marker${isPinOnly ? ' building-pin-only' : ''}${selectedBuildingId === b.id ? ' active' : ''}`;
-                el.dataset.id = b.id;
-
                 const codeFontSize = String(b.code).length >= 4 ? 'text-[9px]' : String(b.code).length === 3 ? 'text-[10px]' : '';
-                el.innerHTML = `
+                const innerMarkup = `
                     <div class="marker-pin" style="background-color: ${cat.color};">
                         <span class="marker-pin-inner ${codeFontSize}">${b.code}</span>
                     </div>
                     <div class="marker-label">${getShortMarkerLabel(b)}</div>
                 `;
 
-                el.addEventListener('click', (e) => {
-                    if (isPickingSimulatedLocation) return;
-                    e.stopPropagation();
-                    selectBuilding(b.id, true);
-                });
+                if (mapEngine === 'leaflet' && leafletMap) {
+                    const wrapperClass = `usm-marker${isPinOnly ? ' building-pin-only' : ''}${selectedBuildingId === b.id ? ' active' : ''}`;
+                    const icon = L.divIcon({
+                        className: 'leaflet-usm-div-icon',
+                        html: `<div style="transform: translate(-50%, -22px);"><div class="${wrapperClass}">${innerMarkup}</div></div>`,
+                        iconSize: [0, 0],
+                        iconAnchor: [0, 0]
+                    });
+                    const marker = L.marker([b.coords[1], b.coords[0]], { icon, zIndexOffset: selectedBuildingId === b.id ? 500 : 0 }).addTo(leafletMap);
+                    marker.on('click', (e) => {
+                        if (isPickingSimulatedLocation) return;
+                        L.DomEvent.stopPropagation(e);
+                        selectBuilding(b.id, true);
+                    });
+                    markersMap.set(b.id, {
+                        remove: () => marker.remove(),
+                        setActive: (isActive) => {
+                            marker.setZIndexOffset(isActive ? 500 : 0);
+                            const el = marker.getElement();
+                            const inner = el && el.querySelector('.usm-marker');
+                            if (inner) inner.classList.toggle('active', isActive);
+                        }
+                    });
+                } else if (map) {
+                    const el = document.createElement('div');
+                    el.className = `usm-marker${isPinOnly ? ' building-pin-only' : ''}${selectedBuildingId === b.id ? ' active' : ''}`;
+                    el.dataset.id = b.id;
+                    el.innerHTML = innerMarkup;
 
-                const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
-                    .setLngLat(b.coords)
-                    .addTo(map);
-                markersMap.set(b.id, marker);
+                    el.addEventListener('click', (e) => {
+                        if (isPickingSimulatedLocation) return;
+                        e.stopPropagation();
+                        selectBuilding(b.id, true);
+                    });
+
+                    const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+                        .setLngLat(b.coords)
+                        .addTo(map);
+                    markersMap.set(b.id, {
+                        remove: () => marker.remove(),
+                        setActive: (isActive) => el.classList.toggle('active', isActive)
+                    });
+                }
             });
         }
 
         function renderLandmarks() {
-            landmarkMarkersMap.forEach(marker => marker.remove());
+            landmarkMarkersMap.forEach(entry => entry.remove());
             landmarkMarkersMap.clear();
-            if (!map) return;
+            if (!map && !leafletMap) return;
 
             const landmarks = getActiveCampusLandmarks();
             landmarks.forEach(l => {
-                const el = document.createElement('div');
-                el.className = `landmark-marker${selectedBuildingId === l.id ? ' active' : ''}`;
-                el.dataset.id = l.id;
-
                 const isMetro = l.type === 'metro-stgo';
                 const pinBg = isMetro ? '#E11D48' : '#0284C7';
                 const labelBg = isMetro ? '#9F1239' : '#075985';
-
-                el.innerHTML = `
+                const innerMarkup = `
                     <div class="marker-pin" style="background-color: ${pinBg};">
                         <span class="marker-pin-inner text-xs">${l.code}</span>
                     </div>
                     <div class="marker-label" style="background-color: ${labelBg};">${l.name.split('—')[0].trim()}</div>
                 `;
 
-                el.addEventListener('click', (e) => {
-                    if (isPickingSimulatedLocation) return;
-                    e.stopPropagation();
-                    selectBuilding(l.id, true);
-                });
+                if (mapEngine === 'leaflet' && leafletMap) {
+                    const wrapperClass = `landmark-marker${selectedBuildingId === l.id ? ' active' : ''}`;
+                    const icon = L.divIcon({
+                        className: 'leaflet-usm-div-icon',
+                        html: `<div style="transform: translate(-50%, -22px);"><div class="${wrapperClass}">${innerMarkup}</div></div>`,
+                        iconSize: [0, 0],
+                        iconAnchor: [0, 0]
+                    });
+                    const marker = L.marker([l.coords[1], l.coords[0]], { icon, zIndexOffset: 300 }).addTo(leafletMap);
+                    marker.on('click', (e) => {
+                        if (isPickingSimulatedLocation) return;
+                        L.DomEvent.stopPropagation(e);
+                        selectBuilding(l.id, true);
+                    });
+                    landmarkMarkersMap.set(l.id, {
+                        remove: () => marker.remove(),
+                        setActive: (isActive) => {
+                            marker.setZIndexOffset(isActive ? 600 : 300);
+                            const el = marker.getElement();
+                            const inner = el && el.querySelector('.landmark-marker');
+                            if (inner) inner.classList.toggle('active', isActive);
+                        }
+                    });
+                } else if (map) {
+                    const el = document.createElement('div');
+                    el.className = `landmark-marker${selectedBuildingId === l.id ? ' active' : ''}`;
+                    el.dataset.id = l.id;
+                    el.innerHTML = innerMarkup;
 
-                const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
-                    .setLngLat(l.coords)
-                    .addTo(map);
-                landmarkMarkersMap.set(l.id, marker);
+                    el.addEventListener('click', (e) => {
+                        if (isPickingSimulatedLocation) return;
+                        e.stopPropagation();
+                        selectBuilding(l.id, true);
+                    });
+
+                    const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+                        .setLngLat(l.coords)
+                        .addTo(map);
+                    landmarkMarkersMap.set(l.id, {
+                        remove: () => marker.remove(),
+                        setActive: (isActive) => el.classList.toggle('active', isActive)
+                    });
+                }
             });
         }
 
@@ -1900,7 +2175,7 @@
                     data-building-id="${b.id}"
                     class="w-full text-left p-2.5 rounded-2xl border transition flex items-center gap-3 active:scale-[0.99] ${
                         active
-                            ? 'bg-blue-50/90 border-[#004B85] ring-1 ring-[#004B85]/30 shadow-xs'
+                            ? 'bg-blue-50/90 border-[#004B85] ring-1 ring-[#004B85]/30 shadow-sm'
                             : 'bg-white hover:bg-slate-50 border-slate-100 hover:border-slate-200'
                     }"
                 >
@@ -1980,11 +2255,11 @@
         }
 
         function updateActiveMarkerHighlight() {
-            markersMap.forEach((marker, id) => {
-                marker.getElement().classList.toggle('active', id === selectedBuildingId);
+            markersMap.forEach((entry, id) => {
+                entry.setActive(id === selectedBuildingId);
             });
-            landmarkMarkersMap.forEach((marker, id) => {
-                marker.getElement().classList.toggle('active', id === selectedBuildingId);
+            landmarkMarkersMap.forEach((entry, id) => {
+                entry.setActive(id === selectedBuildingId);
             });
         }
 
@@ -2038,12 +2313,8 @@
                 card.classList.add('translate-y-0', 'opacity-100', 'pointer-events-auto');
             }
 
-            if (shouldFly && map && item.coords) {
-                map.flyTo({
-                    center: item.coords,
-                    zoom: Math.max(map.getZoom(), 17.6),
-                    duration: 750
-                });
+            if (shouldFly && item.coords) {
+                flyToLocation(item.coords, Math.max(getCurrentZoom(), 17.6), 750);
             }
         }
 
@@ -2215,7 +2486,7 @@
             if (simulateBtn) {
                 simulateBtn.addEventListener('click', () => {
                     isPickingSimulatedLocation = true;
-                    if (map) map.getCanvas().style.cursor = 'crosshair';
+                    setMapCursor('crosshair');
                     showLocationToast('Toca cualquier punto del mapa para fijar tu ubicación.', false, 0);
                 });
             }
@@ -2225,15 +2496,7 @@
             if (resetViewBtn) {
                 resetViewBtn.addEventListener('click', () => {
                     const campus = getActiveCampus();
-                    if (map) {
-                        map.flyTo({
-                            center: campus.center,
-                            zoom: campus.zoom,
-                            pitch: is3D ? 55 : 0,
-                            bearing: is3D ? -15 : 0,
-                            duration: 750
-                        });
-                    }
+                    flyToLocation(campus.center, campus.zoom, 750);
                 });
             }
 
@@ -2275,8 +2538,8 @@
             if (flyToBtn) {
                 flyToBtn.addEventListener('click', () => {
                     const item = findItemById(selectedBuildingId);
-                    if (item && map) {
-                        map.flyTo({ center: item.coords, zoom: 18.4, duration: 700 });
+                    if (item) {
+                        flyToLocation(item.coords, 18.4, 700);
                     }
                 });
             }
@@ -2330,7 +2593,7 @@
 
             window.addEventListener('resize', () => {
                 syncSidebarTop();
-                if (map) map.resize();
+                resizeActiveMap();
             });
 
             const headerEl = document.querySelector('header');
