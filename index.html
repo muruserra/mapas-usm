@@ -54,22 +54,31 @@
             isolation: isolate;
         }
 
-        /* Custom MapLibre Marker Styling */
+        /* Custom MapLibre Marker Styling
+           Outer element (.usm-marker / .landmark-marker) has NO CSS transition or transform
+           so MapLibre GL can lock its pan/drag coordinates 1:1 with zero lag.
+           Hover/active/dimmed animations live on .marker-inner inside. */
         .usm-marker {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
             cursor: pointer;
-            transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.22s ease, filter 0.22s ease;
             z-index: 10;
             padding: 4px;
         }
 
+        .marker-inner {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease, filter 0.2s ease;
+        }
+
         .usm-marker.is-dimmed:not(.active) {
+            z-index: 2;
+        }
+
+        .usm-marker.is-dimmed:not(.active) .marker-inner {
             opacity: 0.22;
             filter: grayscale(1);
             transform: scale(0.72);
-            z-index: 2;
         }
 
         .usm-marker.is-dimmed:not(.active) .marker-label {
@@ -78,19 +87,25 @@
         }
 
         .usm-marker.is-dimmed:hover {
-            opacity: 0.85;
-            filter: grayscale(0);
-            transform: scale(1.04) translateY(-2px);
             z-index: 25;
         }
 
+        .usm-marker.is-dimmed:hover .marker-inner {
+            opacity: 0.85;
+            filter: grayscale(0);
+            transform: scale(1.04) translateY(-2px);
+        }
+
         .usm-marker:hover, .usm-marker.active {
-            transform: scale(1.15) translateY(-3px);
             z-index: 30;
         }
 
+        .usm-marker:hover .marker-inner, .usm-marker.active .marker-inner {
+            transform: scale(1.15) translateY(-3px);
+        }
+
         @media (prefers-reduced-motion: reduce) {
-            .usm-marker, .landmark-marker, .marker-pin, .user-dot-ring {
+            .marker-inner, .marker-pin, .user-dot-ring {
                 transition: none !important;
                 animation: none !important;
             }
@@ -170,18 +185,17 @@
 
         /* Transit Landmark Marker */
         .landmark-marker {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
             cursor: pointer;
-            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
             z-index: 20;
             padding: 4px;
         }
 
         .landmark-marker:hover, .landmark-marker.active {
-            transform: scale(1.12) translateY(-3px);
             z-index: 35;
+        }
+
+        .landmark-marker:hover .marker-inner, .landmark-marker.active .marker-inner {
+            transform: scale(1.12) translateY(-3px);
         }
 
         /* Custom Scrollbar */
@@ -355,7 +369,7 @@
                 </button>
 
                 <!-- App Version Badge -->
-                <span id="appVersionBadge" title="Versión del mapa" class="bg-white/95 backdrop-blur-md text-[#004B85] font-mono font-bold text-[10px] px-2 py-1 rounded-xl shadow-md border border-slate-200/80 shrink-0 select-text">v.02</span>
+                <span id="appVersionBadge" title="Versión del mapa" class="bg-white/95 backdrop-blur-md text-[#004B85] font-mono font-bold text-[10px] px-2 py-1 rounded-xl shadow-md border border-slate-200/80 shrink-0 select-text">v.03</span>
             </div>
         </div>
 
@@ -2209,10 +2223,12 @@
                 el.className = `usm-marker${isPinOnly ? ' building-pin-only' : ''}${isMatch ? '' : ' is-dimmed'}${selectedBuildingId === b.id ? ' active' : ''}`;
                 el.dataset.id = b.id;
                 el.innerHTML = `
-                    <div class="marker-pin" style="background-color: ${cat.color};">
-                        <span class="marker-pin-inner ${codeFontSize}">${b.code}</span>
+                    <div class="marker-inner">
+                        <div class="marker-pin" style="background-color: ${cat.color};">
+                            <span class="marker-pin-inner ${codeFontSize}">${b.code}</span>
+                        </div>
+                        <div class="marker-label">${getShortMarkerLabel(b)}</div>
                     </div>
-                    <div class="marker-label">${getShortMarkerLabel(b)}</div>
                 `;
 
                 el.addEventListener('click', (e) => {
@@ -2245,10 +2261,12 @@
                 el.className = `landmark-marker${selectedBuildingId === l.id ? ' active' : ''}`;
                 el.dataset.id = l.id;
                 el.innerHTML = `
-                    <div class="marker-pin" style="background-color: ${pinBg};">
-                        <span class="marker-pin-inner text-xs">${l.code}</span>
+                    <div class="marker-inner">
+                        <div class="marker-pin" style="background-color: ${pinBg};">
+                            <span class="marker-pin-inner text-xs">${l.code}</span>
+                        </div>
+                        <div class="marker-label" style="background-color: ${labelBg};">${l.name.split('—')[0].trim()}</div>
                     </div>
-                    <div class="marker-label" style="background-color: ${labelBg};">${l.name.split('—')[0].trim()}</div>
                 `;
 
                 el.addEventListener('click', (e) => {
