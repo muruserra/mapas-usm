@@ -355,7 +355,7 @@
                 </button>
 
                 <!-- App Version Badge -->
-                <span id="appVersionBadge" title="Versión del mapa" class="bg-white/95 backdrop-blur-md text-[#004B85] font-mono font-bold text-[10px] px-2 py-1 rounded-xl shadow-md border border-slate-200/80 shrink-0 select-text">V0.01</span>
+                <span id="appVersionBadge" title="Versión del mapa" class="bg-white/95 backdrop-blur-md text-[#004B85] font-mono font-bold text-[10px] px-2 py-1 rounded-xl shadow-md border border-slate-200/80 shrink-0 select-text">v.02</span>
             </div>
         </div>
 
@@ -396,11 +396,14 @@
         <div id="filterBar" class="hidden md:flex pointer-events-auto items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
 
         <!-- Location Status Toast -->
-        <div id="locationToast" class="hidden pointer-events-auto self-start bg-slate-900/95 backdrop-blur-md text-white text-xs font-medium px-3.5 py-2.5 rounded-2xl shadow-xl flex flex-wrap items-center gap-2.5 max-w-full sm:max-w-md border border-slate-700/70">
-            <span id="locationToastText" class="leading-snug flex-1 min-w-[140px]">Buscando ubicación GPS...</span>
+        <div id="locationToast" class="hidden pointer-events-auto self-start bg-slate-900/95 backdrop-blur-md text-white text-xs font-medium px-3.5 py-2.5 rounded-2xl shadow-xl flex flex-wrap items-center gap-2 max-w-full sm:max-w-lg border border-slate-700/70">
+            <span id="locationToastText" class="leading-snug flex-1 min-w-[160px]">Buscando ubicación GPS...</span>
             <button id="simulateLocationBtn" type="button" class="hidden bg-[#004B85] hover:bg-[#0066B2] text-white font-bold text-[11px] px-2.5 py-1.5 rounded-lg transition shrink-0">
                 📍 Marcar punto en el mapa
             </button>
+            <a id="openDirectMapLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden bg-slate-700 hover:bg-slate-600 text-white font-bold text-[11px] px-2.5 py-1.5 rounded-lg transition shrink-0">
+                Abrir directo ↗
+            </a>
             <button id="closeLocationToastBtn" type="button" aria-label="Cerrar aviso" class="text-slate-400 hover:text-white p-1 rounded-lg transition shrink-0">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
@@ -1295,6 +1298,28 @@
                     }
                 });
             }
+
+            if (!map.getSource('active-route-connectors')) {
+                map.addSource('active-route-connectors', {
+                    type: 'geojson',
+                    data: { type: 'FeatureCollection', features: [] }
+                });
+            }
+
+            if (!map.getLayer('active-route-connectors-line')) {
+                map.addLayer({
+                    id: 'active-route-connectors-line',
+                    type: 'line',
+                    source: 'active-route-connectors',
+                    layout: { 'line-join': 'round', 'line-cap': 'round' },
+                    paint: {
+                        'line-color': '#DC2626',
+                        'line-width': 3,
+                        'line-opacity': 0.78,
+                        'line-dasharray': [1.5, 2]
+                    }
+                });
+            }
         }
 
         function flyToLocation(center, zoom, durationMs = 750) {
@@ -1420,12 +1445,18 @@
         // 3. USER LOCATION & WALKING ROUTER
         // ==========================================
         let toastTimeout = null;
-        function showLocationToast(msg, showSimulateBtn = false, duration = 4500) {
+        function showLocationToast(msg, showSimulateBtn = false, duration = 4500, showOpenDirect = false) {
             const toast = document.getElementById('locationToast');
             const textEl = document.getElementById('locationToastText');
             const simBtn = document.getElementById('simulateLocationBtn');
+            const directLink = document.getElementById('openDirectMapLink');
             textEl.textContent = msg;
             simBtn.classList.toggle('hidden', !showSimulateBtn);
+            if (directLink) {
+                const canOpenDirect = showOpenDirect && window.self !== window.top && /^https?:/.test(window.location.href);
+                directLink.classList.toggle('hidden', !canOpenDirect);
+                if (canOpenDirect) directLink.href = window.location.href;
+            }
             toast.classList.remove('hidden');
             clearTimeout(toastTimeout);
             if (duration > 0) {
@@ -1510,10 +1541,38 @@
                 indicator.classList.add('bg-amber-500');
             }
 
-            const reason = err && err.code === 1
-                ? 'Permiso de GPS bloqueado por el navegador o Google Sites.'
-                : 'No se pudo obtener señal GPS en este momento.';
-            showLocationToast(`${reason} Puedes marcar tu ubicación manualmente:`, true, 0);
+            const rawMsg = String((err && err.message) || '').toLowerCase();
+            const isPolicyBlocked = rawMsg.includes('permissions policy') || rawMsg.includes('feature policy') || rawMsg.includes('disallowed by');
+            const isInIframe = (() => { try { return window.self !== window.top; } catch (_) { return true; } })();
+
+            if (!window.isSecureContext) {
+                showLocationToast('El GPS requiere abrir el mapa con HTTPS (no funciona desde archivo local). Mientras tanto, marca tu punto:', true, 0);
+                return;
+            }
+
+            if (isPolicyBlocked) {
+                showLocationToast(
+                    'Este iframe bloquea el GPS. Asegúrate de incluir allow="geolocation" en el iframe o abre el mapa en una pestaña nueva.',
+                    true,
+                    0,
+                    true
+                );
+                return;
+            }
+
+            if (err && err.code === 1) {
+                const baseMsg = isInIframe
+                    ? 'Permiso de ubicación bloqueado por el navegador o el iframe. Revisa el candado/ajustes junto a la URL → Ubicación → Permitir, o abre el mapa directo.'
+                    : 'Permiso de ubicación bloqueado en este navegador. Haz clic en el ícono de ajustes/candado junto a la URL → Ubicación → Permitir y recarga.';
+                showLocationToast(baseMsg, true, 0, isInIframe);
+                return;
+            }
+
+            showLocationToast(
+                'No se pudo obtener señal GPS en este momento (revisa que Ubicación esté activa en tu dispositivo). Puedes marcar tu punto:',
+                true,
+                0
+            );
         }
 
         function startUserLocationTracking(centerOnFix = true) {
@@ -1528,9 +1587,15 @@
                 return;
             }
 
-            // Use MapLibre's native GeolocateControl directly (same flow as Café de Barrio)
-            if (geolocateCtrl && centerOnFix) {
-                showLocationToast('Buscando tu ubicación...', true, 4000);
+            if (!window.isSecureContext) {
+                showLocationToast('El navegador solo pide permiso de ubicación en sitios HTTPS o localhost. Puedes marcar tu punto:', true, 0);
+                return;
+            }
+
+            // Call GeolocateControl synchronously inside the user gesture ONLY when OFF
+            // (prevents a second click from toggling tracking off)
+            if (geolocateCtrl && centerOnFix && (!geolocateCtrl._watchState || geolocateCtrl._watchState === 'OFF')) {
+                showLocationToast('Solicitando permiso de ubicación...', true, 4500);
                 geolocateCtrl.trigger();
                 return;
             }
@@ -1551,6 +1616,7 @@
             }, 8000);
 
             try {
+                // Synchronous call inside click handler so browser shows the native permission popup
                 navigator.geolocation.getCurrentPosition(
                     handleGeoSuccess,
                     (err) => handleGeoError(err, true),
@@ -1689,7 +1755,137 @@
             return `${(meters / 1000).toFixed(2)} km`;
         }
 
-        function drawFootRouteToBuilding(buildingId) {
+        const routeCache = new Map();
+        let activeRouteAbortCtrl = null;
+        let activeRouteRequestSeq = 0;
+
+        function getRouteCacheKey(startCoord, endCoord) {
+            const round5 = (n) => n.toFixed(5);
+            return `${round5(startCoord[0])},${round5(startCoord[1])};${round5(endCoord[0])},${round5(endCoord[1])}`;
+        }
+
+        async function fetchRouteWithTimeout(url, signal, timeoutMs = 6000) {
+            const timeoutCtrl = new AbortController();
+            const onParentAbort = () => timeoutCtrl.abort();
+            if (signal) {
+                if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+                signal.addEventListener('abort', onParentAbort, { once: true });
+            }
+            const timer = setTimeout(() => timeoutCtrl.abort(), timeoutMs);
+            try {
+                const res = await fetch(url, { signal: timeoutCtrl.signal });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return await res.json();
+            } finally {
+                clearTimeout(timer);
+                if (signal) signal.removeEventListener('abort', onParentAbort);
+            }
+        }
+
+        async function fetchWalkingRouteFromOSM(startCoord, endCoord, signal) {
+            const cacheKey = getRouteCacheKey(startCoord, endCoord);
+            if (routeCache.has(cacheKey)) {
+                return routeCache.get(cacheKey);
+            }
+
+            const coordsParam = `${startCoord[0]},${startCoord[1]};${endCoord[0]},${endCoord[1]}`;
+            const endpoints = [
+                // Primary: dedicated OpenStreetMap pedestrian graph (footpaths, stairs, sidewalks, campus walkways)
+                {
+                    url: `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${coordsParam}?overview=full&geometries=geojson`,
+                    sourceLabel: 'senderos y calles'
+                },
+                // Secondary fallback: public OSRM foot endpoint
+                {
+                    url: `https://router.project-osrm.org/route/v1/foot/${coordsParam}?overview=full&geometries=geojson`,
+                    sourceLabel: 'calles (OSRM)'
+                }
+            ];
+
+            for (const ep of endpoints) {
+                try {
+                    const data = await fetchRouteWithTimeout(ep.url, signal, 6500);
+                    const route = data && data.routes && data.routes[0];
+                    const coords = route && route.geometry && route.geometry.coordinates;
+                    if (Array.isArray(coords) && coords.length >= 2) {
+                        const result = {
+                            coords,
+                            distanceMeters: route.distance || 0,
+                            durationSeconds: route.duration || null,
+                            sourceLabel: ep.sourceLabel
+                        };
+                        routeCache.set(cacheKey, result);
+                        return result;
+                    }
+                } catch (err) {
+                    if (signal && signal.aborted) throw err;
+                }
+            }
+
+            return null;
+        }
+
+        function buildConnectorFeatures(startCoord, routeCoords, endCoord) {
+            const features = [];
+            if (!routeCoords || routeCoords.length < 2) return features;
+            const first = routeCoords[0];
+            const last = routeCoords[routeCoords.length - 1];
+            if (haversineMeters(startCoord, first) > 5) {
+                features.push({
+                    type: 'Feature',
+                    properties: { kind: 'start-connector' },
+                    geometry: { type: 'LineString', coordinates: [startCoord, first] }
+                });
+            }
+            if (haversineMeters(last, endCoord) > 5) {
+                features.push({
+                    type: 'Feature',
+                    properties: { kind: 'end-connector' },
+                    geometry: { type: 'LineString', coordinates: [last, endCoord] }
+                });
+            }
+            return features;
+        }
+
+        function renderRouteOnMap(routeCoords, connectorFeatures, targetId, fitAllCoords) {
+            if (!map) return;
+            setupMapLayers();
+            const src = map.getSource('active-route');
+            if (src) {
+                src.setData({
+                    type: 'FeatureCollection',
+                    features: [
+                        {
+                            type: 'Feature',
+                            properties: { targetId },
+                            geometry: {
+                                type: 'LineString',
+                                coordinates: routeCoords
+                            }
+                        }
+                    ]
+                });
+            }
+            const connSrc = map.getSource('active-route-connectors');
+            if (connSrc) {
+                connSrc.setData({
+                    type: 'FeatureCollection',
+                    features: connectorFeatures || []
+                });
+            }
+
+            if (fitAllCoords && fitAllCoords.length >= 2) {
+                const bounds = new maplibregl.LngLatBounds();
+                fitAllCoords.forEach(c => bounds.extend(c));
+                map.fitBounds(bounds, {
+                    padding: { top: 140, bottom: 200, left: window.innerWidth >= 768 ? 360 : 40, right: 40 },
+                    maxZoom: 18,
+                    duration: 750
+                });
+            }
+        }
+
+        async function drawFootRouteToBuilding(buildingId) {
             const target = findItemById(buildingId);
             if (!target) return;
 
@@ -1699,41 +1895,58 @@
                 return;
             }
 
-            const { coords, distanceMeters } = findCampusFootRoute(userCoords, target.coords);
-            const walkMins = Math.max(1, Math.round(distanceMeters / 75));
-
-            if (map) {
-                setupMapLayers();
-                const src = map.getSource('active-route');
-                if (src) {
-                    src.setData({
-                        type: 'FeatureCollection',
-                        features: [
-                            {
-                                type: 'Feature',
-                                properties: { targetId: target.id },
-                                geometry: {
-                                    type: 'LineString',
-                                    coordinates: coords
-                                }
-                            }
-                        ]
-                    });
-                }
-
-                const bounds = new maplibregl.LngLatBounds();
-                coords.forEach(c => bounds.extend(c));
-                map.fitBounds(bounds, {
-                    padding: { top: 140, bottom: 200, left: window.innerWidth >= 768 ? 360 : 40, right: 40 },
-                    maxZoom: 18,
-                    duration: 750
-                });
+            if (activeRouteAbortCtrl) {
+                activeRouteAbortCtrl.abort();
             }
+            const abortCtrl = new AbortController();
+            activeRouteAbortCtrl = abortCtrl;
+            const seq = ++activeRouteRequestSeq;
+
+            const startSnap = [...userCoords];
+            const endSnap = [...target.coords];
 
             const banner = document.getElementById('activeRouteBanner');
             const infoText = document.getElementById('routeInfoText');
+            if (banner) banner.classList.remove('hidden');
+            if (infoText) infoText.textContent = 'Calculando ruta por calles y senderos...';
+
+            let routeData = null;
+            try {
+                routeData = await fetchWalkingRouteFromOSM(startSnap, endSnap, abortCtrl.signal);
+            } catch (err) {
+                if (abortCtrl.signal.aborted || seq !== activeRouteRequestSeq) return;
+            }
+
+            if (seq !== activeRouteRequestSeq) return;
+
+            let routeCoords;
+            let distanceMeters;
+            let walkMins;
+            let connectorFeatures = [];
+            let detailSuffix = '';
+
+            if (routeData) {
+                routeCoords = routeData.coords;
+                connectorFeatures = buildConnectorFeatures(startSnap, routeCoords, endSnap);
+                const extraStart = connectorFeatures.some(f => f.properties.kind === 'start-connector') ? haversineMeters(startSnap, routeCoords[0]) : 0;
+                const extraEnd = connectorFeatures.some(f => f.properties.kind === 'end-connector') ? haversineMeters(routeCoords[routeCoords.length - 1], endSnap) : 0;
+                distanceMeters = routeData.distanceMeters + extraStart + extraEnd;
+                walkMins = routeData.durationSeconds
+                    ? Math.max(1, Math.round((routeData.durationSeconds + (extraStart + extraEnd) / 1.3) / 60))
+                    : Math.max(1, Math.round(distanceMeters / 80));
+                detailSuffix = ` · ${routeData.sourceLabel}`;
+            } else {
+                const fallback = findCampusFootRoute(startSnap, endSnap);
+                routeCoords = fallback.coords;
+                distanceMeters = fallback.distanceMeters;
+                walkMins = Math.max(1, Math.round(distanceMeters / 80));
+                detailSuffix = ' · ruta aproximada';
+            }
+
+            renderRouteOnMap(routeCoords, connectorFeatures, target.id, [startSnap, ...routeCoords, endSnap]);
+
             if (infoText) {
-                infoText.textContent = `Ruta a pie: ~${formatDistance(distanceMeters)} (${walkMins} min)`;
+                infoText.textContent = `Ruta a pie: ${formatDistance(distanceMeters)} (~${walkMins} min)${detailSuffix}`;
             }
             if (banner) {
                 banner.classList.remove('hidden');
@@ -1742,8 +1955,16 @@
 
         function clearActiveRoute() {
             pendingRouteBuildingId = null;
+            activeRouteRequestSeq += 1;
+            if (activeRouteAbortCtrl) {
+                activeRouteAbortCtrl.abort();
+                activeRouteAbortCtrl = null;
+            }
             if (map && map.getSource('active-route')) {
                 map.getSource('active-route').setData({ type: 'FeatureCollection', features: [] });
+            }
+            if (map && map.getSource('active-route-connectors')) {
+                map.getSource('active-route-connectors').setData({ type: 'FeatureCollection', features: [] });
             }
             const banner = document.getElementById('activeRouteBanner');
             if (banner) banner.classList.add('hidden');
