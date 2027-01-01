@@ -1030,6 +1030,7 @@
         let pendingRouteBuildingId = null;
 
         let map = null;
+        let geolocateCtrl = null;
         let styleFallbackIndex = 0;
 
         const MAP_STYLES = [
@@ -1344,19 +1345,28 @@
 
                 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
 
-                const geolocateCtrl = new maplibregl.GeolocateControl({
-                    positionOptions: { enableHighAccuracy: true, timeout: 8000 },
+                geolocateCtrl = new maplibregl.GeolocateControl({
+                    positionOptions: { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
                     trackUserLocation: true,
                     showUserHeading: true,
                     showAccuracyCircle: true
                 });
                 geolocateCtrl.on('geolocate', (pos) => {
                     if (pos && pos.coords) {
-                        updateUserMarker([pos.coords.longitude, pos.coords.latitude]);
+                        clearTimeout(geoFallbackTimer);
+                        const coords = [pos.coords.longitude, pos.coords.latitude];
+                        updateUserMarker(coords);
+                        const acc = pos.coords.accuracy ? ` (±${Math.round(pos.coords.accuracy)} m)` : '';
+                        showLocationToast(`📍 Ubicación activa${acc}.`, false, 3500);
+                        if (pendingRouteBuildingId) {
+                            const targetId = pendingRouteBuildingId;
+                            pendingRouteBuildingId = null;
+                            drawFootRouteToBuilding(targetId);
+                        }
                     }
                 });
-                geolocateCtrl.on('error', () => {
-                    showLocationToast('Permiso de GPS bloqueado o no disponible. Puedes marcar tu punto en el mapa:', true, 0);
+                geolocateCtrl.on('error', (err) => {
+                    handleGeoError(err, true);
                 });
                 map.addControl(geolocateCtrl, 'bottom-right');
 
@@ -1506,20 +1516,26 @@
         function startUserLocationTracking(centerOnFix = true) {
             shouldCenterOnNextFix = centerOnFix;
 
-            // If user already placed/has a location and clicks "Mi ubicación", center on it right away while refreshing GPS
             if (userCoords && centerOnFix) {
                 flyToLocation(userCoords, 17.5, 750);
             }
 
             if (!('geolocation' in navigator)) {
-                showLocationToast('Tu navegador no soporta GPS. Marca tu punto en el mapa:', true, 0);
+                showLocationToast('Tu navegador no soporta geolocalización. Marca tu punto en el mapa:', true, 0);
+                return;
+            }
+
+            // Use MapLibre's native GeolocateControl directly (same flow as Café de Barrio)
+            if (geolocateCtrl && centerOnFix) {
+                showLocationToast('Buscando tu ubicación...', true, 4000);
+                geolocateCtrl.trigger();
                 return;
             }
 
             showLocationToast(
                 pendingRouteBuildingId
-                    ? 'Obteniendo GPS para trazar ruta... o marca tu punto en el mapa:'
-                    : 'Buscando ubicación GPS... o marca tu punto manualmente:',
+                    ? 'Obteniendo ubicación para trazar ruta... o marca tu punto en el mapa:'
+                    : 'Buscando tu ubicación... o marca tu punto manualmente:',
                 true,
                 0
             );
@@ -1527,28 +1543,16 @@
             clearTimeout(geoFallbackTimer);
             geoFallbackTimer = setTimeout(() => {
                 if (!userCoords) {
-                    showLocationToast('El GPS está tardando o bloqueado por el sitio. Marca tu punto en el mapa:', true, 0);
+                    showLocationToast('No se recibió señal de ubicación todavía. Puedes marcar tu punto en el mapa:', true, 0);
                 }
-            }, 6000);
+            }, 8000);
 
             try {
                 navigator.geolocation.getCurrentPosition(
                     handleGeoSuccess,
-                    (err) => handleGeoError(err, false),
-                    { enableHighAccuracy: true, timeout: 7000, maximumAge: 15000 }
+                    (err) => handleGeoError(err, true),
+                    { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
                 );
-
-                // Start live tracking if not already watching
-                if (geoWatchId === null && typeof navigator.geolocation.watchPosition === 'function') {
-                    geoWatchId = navigator.geolocation.watchPosition(
-                        (pos) => {
-                            clearTimeout(geoFallbackTimer);
-                            updateUserMarker([pos.coords.longitude, pos.coords.latitude]);
-                        },
-                        () => {},
-                        { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 }
-                    );
-                }
             } catch (_) {
                 handleGeoError({ code: 1 }, true);
             }
